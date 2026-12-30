@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 只启动本地改包服务；流量接管和路由由 Clash Verge 负责。
-# 用法: ./start.sh [端口]，默认 23410；自定义端口需同步 clash-verge.js。
+# 用法: ./start.sh [端口]，默认 23410；自定义端口需同步 clash/clash-verge.js 与 clash/clash-verge.yaml 中的 port。
 set -euo pipefail
 cd "$(dirname "$0")"
 

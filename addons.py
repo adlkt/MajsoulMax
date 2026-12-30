@@ -34,7 +34,7 @@ plugin_enable:
 liqi:
   auto_update: true  # 是否自动更新
   github_token: '' # 仅供自己使用，请勿泄漏给任何人
-  liqi_version: '0.16.243-4.0.45'  # 本地liqi文件版本
+  liqi_version: '0.16.307-4.0.52'  # 本地liqi文件版本
 """
 
 

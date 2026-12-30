@@ -3,7 +3,7 @@
   const original = window.createUnityInstance;
   window.createUnityInstance = async (...args) => {
     const controller = new AbortController();
-    const {signal} = controller;
+    const { signal } = controller;
     const timer = setTimeout(() => controller.abort(new DOMException('Emoji cache update timed out', 'TimeoutError')), 8000);
     let db;
     let writing;
@@ -11,18 +11,18 @@
       const abort = () => reject(signal.reason);
       Promise.resolve(operation).then(resolve, reject).finally(() => signal.removeEventListener('abort', abort));
       if (signal.aborted) abort();
-      else signal.addEventListener('abort', abort, {once: true});
+      else signal.addEventListener('abort', abort, { once: true });
     });
     signal.addEventListener('abort', () => {
       if (writing) writing.abort();
       db?.close();
-    }, {once: true});
-    const options = {cache: 'no-store', credentials: 'omit', signal};
+    }, { once: true });
+    const options = { cache: 'no-store', credentials: 'omit', signal };
     try {
       await wait(fetch('/assetbundles/ASTC/bundle_info_so.majset', options));
       const response = await wait(fetch('/_majsoulmax/emoji-panel-assets', options));
       if (!response.ok) throw new Error('Emoji asset manifest unavailable');
-      const {tag, assets} = await wait(response.json());
+      const { tag, assets } = await wait(response.json());
       const databases = await wait(indexedDB.databases());
       if (databases.some(database => database.name === '/idbfs')) {
         db = await wait(new Promise((resolve, reject) => {

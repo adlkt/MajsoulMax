@@ -1,16 +1,33 @@
+# Clash Verge 静态配置参考，与同目录 clash-verge.js 扩展脚本保持等价。
+# 区别：静态文件无法探测机场是否自带「自动选择 / ♻️自动选择」分组，
+# 故障转移组只回退到 DIRECT；自定义端口时需同步修改 clash-verge.js 与这里的 port。
+
 proxies:
   - name: MajsoulMax
     type: http
     server: 127.0.0.1
     port: 23410
     tls: true
+    # 本地回环节点，跳过证书校验：否则 Clash 内核连 mitmproxy 时
+    # 会因不信任 mitmproxy 的 CA 证书导致 TLS handshake failed
+    skip-cert-verify: true
 
 proxy-groups:
-  - name: 🀄 雀魂麻将
-    type: select
+  - name: 雀魂Max-故障转移
+    type: fallback
     proxies:
       - MajsoulMax
       - DIRECT
+    url: http://www.gstatic.com/generate_204
+    interval: 30
+    icon: https://www.maj-soul.com/homepage/img/logotaiwan.png
+  - name: 🀄 雀魂麻将
+    type: select
+    proxies:
+      - 雀魂Max-故障转移
+      - MajsoulMax
+      - DIRECT
+    icon: https://www.maj-soul.com/homepage/img/logotaiwan.png
 
 rules:
   # 避免回环

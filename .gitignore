@@ -4,8 +4,11 @@ __pycache__
 .vscode
 .agents
 .pytest_cache
-
 .DS_Store
 
-/docs
-AGENTS.md
+# 本机用户配置：含可能填写 token 的主配置与游戏内自动保存的状态
+config/settings.yaml
+config/settings.mod.yaml
+config/settings.helper.yaml
+config/settings.replace.yaml
+

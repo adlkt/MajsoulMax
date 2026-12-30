@@ -45,6 +45,32 @@ def test_character_with_missing_catalog_indices_still_has_all_basics():
     assert not indices
 
 
+def test_new_character_with_shifted_emoji_ids_maps_basics():
+    enabled = list(range(500000, 500009)) + [500010, 501001]
+    forward, _, indices = unlocked_mapping(200050, 20000127, enabled)
+    assert forward == {**{1270001 + i: 500000 + i for i in range(9)},
+                       1270010: 500010}
+    assert indices == [10]
+
+
+def test_new_character_keeps_shared_mooncake_variant():
+    forward, reverse, indices = unlocked_mapping(
+        200050, 20000128, list(range(500000, 500009)) + [99990005])
+    assert forward[1280000] == 500000
+    assert forward[99990005] == 99990005
+    assert reverse[500000] == 1280000
+    assert reverse[99990005] == 99990005
+    assert indices == [14]
+
+
+def test_new_character_locked_extras_map_to_local_indices():
+    enabled = list(range(10000, 10009)) + [10010, 10011, 10012]
+    forward, _, indices = unlocked_mapping(200001, 20000126, enabled)
+    assert forward == {**{1260000 + i: 10000 + i for i in range(9)},
+                       1260009: 10010, 1260010: 10011, 1260011: 10012}
+    assert indices == [10, 11, 12]
+
+
 def test_shared_variant_remapping_preserves_old_ordinal():
     assert remap_content('{"emo_id":99990007,"emo":14}',
                          {99990007: 99990005}) == '{"emo_id":99990005,"emo":14}'

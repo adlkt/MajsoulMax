@@ -20,11 +20,17 @@ config:
 ''')
         try:
             with open(BASE_DIR / 'config' / 'settings.replace.yaml', 'r', encoding='utf8') as f:
-                self.settings.update(self.yaml.load(f))
+                local = self.yaml.load(f)
         except FileNotFoundError:
             logger.warning(
                 '未检测到replace配置文件，已生成默认配置，如需自定义replace配置请手动修改 ./config/settings.replace.yaml')
             self.SaveSettings()
+            return
+        # 只合并已知键（与 addons.py / mod.py 的覆盖语义一致）：用户只写部分键时，
+        # 其余默认值保留，不会被整块覆盖。
+        if isinstance(local, dict) and isinstance(local.get('config'), dict):
+            if 'http' in local['config']:
+                self.settings['config']['http'] = local['config']['http']
 
     def SaveSettings(self):
         save_yaml(BASE_DIR / 'config' / 'settings.replace.yaml', self.settings, self.yaml)
