@@ -46,7 +46,7 @@ uv run python tools/gen_proto_stubs.py  # liqi.desc 更新后重建 proto/*.pyi
 ### 导入与启动
 
 - **导入无副作用**：`addons.py` 顶层不要导入 `liqi_new` 或 `plugin.mod/helper/replace`，不要在 import 时读配置/协议文件；`create_addon()` 中先 `prepare_protocol()` 准备好数据，再延迟导入。`tests/test_startup.py::test_import_does_not_initialize_runtime` 会检查。
-- 协议数据（`config/max_data.yaml`、`proto/liqi.desc`、`proto/liqi.json`）任一缺失时，即使 `auto_update: false` 也会尝试下载；下载后仍缺失则 `SystemExit(1)`。本地已有文件时更新失败只记录错误并继续启动。
+- 协议数据（`config/max_data.yaml`、`proto/liqi.desc`、`proto/liqi.json`）任一缺失时，即使 `auto_update: false` 也会在 `prepare_protocol()` 中同步下载；下载后仍缺失则 `SystemExit(1)`。本地文件齐全且 `auto_update: true` 时，`prepare_protocol()` 只返回 True，由 `create_addon()` 在插件与协议加载完成后调用 `start_update_check()` 用守护线程后台检查，不阻塞启动；后台更新失败只记录错误，新下载的协议数据下一次启动生效，版本号写入走 `save_yaml` 原子写。
 - `load_rpc_map()` 的只读映射由各连接共享（`MappingProxyType`），每个连接的 `LiqiProto` 实例独立持有 `res_type`。
 
 ### WebSocket 链路（`addons.py:websocket_message`）

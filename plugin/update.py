@@ -114,8 +114,11 @@ def _generate_liqi_json() -> None:
                     "req": method.input_type,
                     "resp": method.output_type
                 }
-    with open(BASE_DIR / 'proto' / 'liqi.json', 'w') as f:
-        json.dump(rpc_map, f,  separators=(',', ':'),indent =None)
+    output = json.dumps(rpc_map, separators=(',', ':'), indent=None).encode('utf-8')
+    target = BASE_DIR / 'proto' / 'liqi.json'
+    tmp = target.with_suffix(target.suffix + '.tmp')
+    tmp.write_bytes(output)
+    tmp.replace(target)
 
 
 def update(max_version: str, liqi_version: str, token: str) -> str:

@@ -31,7 +31,7 @@ uv run python addons.py 23410
 
 1. 在 Clash Verge 中启用 TUN，并加载 `clash/clash-verge.js` 扩展脚本；`clash/clash-verge.yaml` 是等价的静态配置参考（同样跳过证书校验与回退分流，但不含对机场自动选择分组的自动探测，fallback 只回退到 `DIRECT`）。
 2. 确认 `🀄 雀魂麻将` 分组选中了 `雀魂Max-故障转移`（优先 `MajsoulMax`，失败后回退到自动选择或 `DIRECT`）或直接选中 `MajsoulMax`。
-3. 首次启动会检查并下载 `config/max_data.yaml`、`proto/liqi.desc`，并生成 `proto/liqi.json`；启动所需数据缺失且下载失败时会退出。
+3. 首次启动会检查并下载 `config/max_data.yaml`、`proto/liqi.desc`，并生成 `proto/liqi.json`；启动所需数据缺失且下载失败时会退出。本地数据齐全时，更新检查在后台进行，不阻塞启动。
 4. 启动后进入游戏，查看角色、皮肤和装扮是否已解锁。
 
 ## 配置

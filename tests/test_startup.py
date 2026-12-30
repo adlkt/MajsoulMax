@@ -147,12 +147,35 @@ def test_update_failure_can_use_existing_files(monkeypatch: pytest.MonkeyPatch) 
         return []
 
     monkeypatch.setattr(addons.update, 'missing_local_files', missing_files)
+    calls: list[tuple[Any, ...]] = []
 
     def fail_update(*args: Any) -> None:
+        calls.append(args)
         raise RuntimeError('offline')
 
     monkeypatch.setattr(addons.update, 'update', fail_update)
-    addons.prepare_protocol(settings)
+    # 文件齐全时启动阶段不联网，只标记由 create_addon 在就绪后后台检查
+    assert addons.prepare_protocol(settings) is True
+    assert calls == []
+    thread = addons.start_update_check(settings)
+    thread.join(timeout=5)
+    assert not thread.is_alive()
+    assert len(calls) == 1
+
+
+def test_background_update_saves_new_version(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(addons, 'BASE_DIR', tmp_path)
+    (tmp_path / 'config').mkdir()
+    settings = {'liqi': {'auto_update': True, 'liqi_version': 'old', 'github_token': ''}}
+
+    def fake_update(*args: Any) -> str:
+        return 'new'
+
+    monkeypatch.setattr(addons.update, 'update', fake_update)
+    thread = addons.start_update_check(settings)
+    thread.join(timeout=5)
+    assert settings['liqi']['liqi_version'] == 'new'
+    assert 'new' in (tmp_path / 'config/settings.yaml').read_text()
 
 
 def test_create_addon_prepares_data_before_constructing_plugins(monkeypatch: pytest.MonkeyPatch) -> None:

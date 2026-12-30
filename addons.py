@@ -3,6 +3,7 @@ import json
 import os
 import signal
 import sys
+import threading
 from collections.abc import Callable
 from functools import partial
 from pathlib import Path
@@ -82,26 +83,58 @@ def load_settings() -> dict[str, Any]:
     return settings
 
 
-def prepare_protocol(settings: dict[str, Any]) -> None:
-    """在导入协议模块之前完成更新和首次启动的数据准备。"""
+def _apply_update_version(settings: dict[str, Any], version: str) -> None:
     liqi = settings["liqi"]
-    if liqi["auto_update"] or update.missing_local_files():
-        logger.info("正在检测更新，请稍候……")
+    if version != liqi["liqi_version"]:
+        liqi["liqi_version"] = version
+        save_yaml(BASE_DIR / "config" / "settings.yaml", settings, new_yaml())
+
+
+def prepare_protocol(settings: dict[str, Any]) -> bool:
+    """在导入协议模块之前准备启动所需数据。
+
+    返回 True 表示本地文件齐全且开启了自动更新，可由调用方在插件就绪后放到后台检查；
+    协议数据缺失时必须在这里同步下载，否则协议模块导入会失败。
+    """
+    liqi = settings["liqi"]
+    if update.missing_local_files():
+        logger.info("检测到协议数据缺失，正在下载，请稍候……")
         try:
-            version = update.update(VERSION, liqi["liqi_version"], liqi["github_token"])
-            if version != liqi["liqi_version"]:
-                liqi["liqi_version"] = version
-                save_yaml(BASE_DIR / "config" / "settings.yaml", settings, new_yaml())
+            _apply_update_version(
+                settings, update.update(VERSION, liqi["liqi_version"], liqi["github_token"])
+            )
         except Exception as e:
             logger.critical(f"更新失败！可能会导致部分消息无法解析！错误：{e}")
-    if missing := update.missing_local_files():
-        logger.critical("启动所需数据未补齐：{}", ', '.join(str(path.relative_to(BASE_DIR)) for path in missing))
-        raise SystemExit(1)
+        if missing := update.missing_local_files():
+            logger.critical("启动所需数据未补齐：{}", ', '.join(str(path.relative_to(BASE_DIR)) for path in missing))
+            raise SystemExit(1)
+        return False
+    return bool(liqi["auto_update"])
+
+
+def start_update_check(settings: dict[str, Any]) -> threading.Thread:
+    """后台检查更新，不阻塞启动；新下载的协议数据下一次启动生效。"""
+    liqi = settings["liqi"]
+    liqi_version: str = liqi["liqi_version"]
+    token: str = liqi["github_token"]
+
+    def check() -> None:
+        try:
+            version = update.update(VERSION, liqi_version, token)
+        except Exception as e:
+            logger.critical(f"更新失败！可能会导致部分消息无法解析！错误：{e}")
+            return
+        _apply_update_version(settings, version)
+
+    thread = threading.Thread(target=check, name="update-check", daemon=True)
+    logger.info("正在后台检查更新……")
+    thread.start()
+    return thread
 
 
 def create_addon() -> "MajsoulMaxAddon":
     settings = load_settings()
-    prepare_protocol(settings)
+    background_update = prepare_protocol(settings)
     # 协议模块会在导入时读取 liqi.desc，必须等数据准备好再导入。
     from liqi_new import LiqiProto, load_rpc_map
 
@@ -121,7 +154,11 @@ def create_addon() -> "MajsoulMaxAddon":
                    enabled["mod"], enabled["helper"], enabled["replace"])
     if not any(enabled.values()):
         logger.warning("当前没有开启任何功能，请修改 ./config/settings.yaml 文件并重新启动！")
-    return MajsoulMaxAddon(protocol_factory, mod_plugin, helper_plugin, replace_plugin)
+    addon = MajsoulMaxAddon(protocol_factory, mod_plugin, helper_plugin, replace_plugin)
+    # 插件与协议数据都加载完毕后再后台检查更新，避免后台写文件与本次加载交叉。
+    if background_update:
+        start_update_check(settings)
+    return addon
 
 
 class MajsoulMaxAddon:
