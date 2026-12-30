@@ -275,6 +275,75 @@ class TestMainDispatch:
         assert list(own.views[1].item_id_list) == [], "候选列表不下发"
         assert own.avatar_frame in (500, 501)
 
+    def test_safe_mode_keeps_own_character_and_local_mapping(self, test_mod: mod) -> None:
+        """地铁模式只改其他玩家：自己仍是配置角色，emoji_mapping.local 不是 200001。"""
+        test_mod.safe = {"account_id": 123}
+        test_mod.settings["config"].update({
+            "character": 200050,
+            "characters": {200050: 400501},
+            "safe_mode": True,
+        })
+        lp = liqi_new.LiqiProto()
+        req_buf = _req_buf(".lq.FastTest.authGame",
+                           liqi_pb2.ReqAuthGame().SerializeToString())
+        lp.parse(_ws(req_buf, True))
+        res = liqi_pb2.ResAuthGame()
+        own = res.players.add(account_id=123)
+        own.character.charid = 200001
+        own.character.skin = 400101
+        own.character.enabled_emoji.extend(range(10000, 10009))
+        other = res.players.add(account_id=456)
+        other.character.charid = 200002
+        other.character.skin = 400201
+        buf = _res_buf(1, res.SerializeToString())
+
+        result = test_mod.main(_ws(buf, False), lp)
+
+        assert result.content is not None
+        blk = basic_pb2.BaseMessage()
+        blk.ParseFromString(result.content[3:])
+        out = liqi_pb2.ResAuthGame()
+        out.ParseFromString(blk.data)
+        own_out, other_out = out.players[0], out.players[1]
+        assert own_out.character.charid == 200050
+        assert own_out.character.skin == 400501
+        assert own_out.avatar_id == 400501
+        assert other_out.character.charid == 200001
+        assert other_out.character.skin == 400101
+        assert other_out.avatar_id == 400101
+        mapping = test_mod.safe["emoji_mapping"]
+        assert mapping["server"] == 200001
+        assert mapping["local"] == 200050
+        assert mapping["send"][500000] == 10000
+
+    def test_room_player_update_safe_mode_excludes_self(self, test_mod: mod) -> None:
+        """房间玩家更新同样不把地铁模式套到自己身上。"""
+        test_mod.safe = {"account_id": 123}
+        test_mod.settings["config"].update({
+            "character": 200050,
+            "characters": {200050: 400501},
+            "safe_mode": True,
+        })
+        n = liqi_pb2.NotifyRoomPlayerUpdate()
+        own = n.player_list.add(account_id=123)
+        own.character.charid = 200050
+        own.character.skin = 400501
+        own.avatar_id = 400501
+        other = n.player_list.add(account_id=456)
+        other.character.charid = 200002
+        other.character.skin = 400201
+        blk = basic_pb2.BaseMessage(
+            method_name=".lq.NotifyRoomPlayerUpdate", data=n.SerializeToString())
+
+        result = test_mod._notify_room_player_update(blk)
+
+        data = cast(liqi_pb2.NotifyRoomPlayerUpdate, result.data)
+        assert data.player_list[0].character.charid == 200050
+        assert data.player_list[0].character.skin == 400501
+        assert data.player_list[0].avatar_id == 400501
+        assert data.player_list[1].character.charid == 200001
+        assert data.player_list[1].character.skin == 400101
+
 
 class TestNotifyGameFinishRewardV2:
     """NotifyGameFinishRewardV2：依赖 safe['characters']/['main_character_id']，

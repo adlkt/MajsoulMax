@@ -191,7 +191,8 @@ config:
 
             if self.settings['config']['show_server']:
                 p.nickname = self._prepend_zone(p.account_id, p.nickname)
-            if self.settings['config']['safe_mode']:
+            # 地铁模式只改其他玩家，自己保持配置里的角色/头像
+            if self.settings['config']['safe_mode'] and p.account_id != self.safe['account_id']:
                 self._apply_safe_mode(p)
         return HandlerResult(modify=modify, data=data)
 
@@ -617,7 +618,8 @@ config:
 
             if self.settings['config']['show_server']:
                 p.nickname = self._prepend_zone(p.account_id, p.nickname)
-            if self.settings['config']['safe_mode']:
+            # 地铁模式只改其他玩家，自己保留选择的角色并参与表情映射
+            if self.settings['config']['safe_mode'] and p.account_id != own_id:
                 self._apply_safe_mode(p)
             if p.account_id == own_id and server_character is not None:
                 send, receive, extra_indices = unlocked_mapping(
