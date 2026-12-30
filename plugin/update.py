@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+from typing import Any
 
 import requests
 from google.protobuf import descriptor_pb2, descriptor_pool
@@ -9,19 +10,19 @@ from ruamel.yaml import YAML
 BASE_DIR = Path(__file__).resolve().parent.parent
 LIQI_FILES = {"max_data.yaml": "config", "liqi.desc": "proto"}
 
-def missing_local_files():
+def missing_local_files() -> list[Path]:
     required = [BASE_DIR / directory / name for name, directory in LIQI_FILES.items()]
     required.append(BASE_DIR / 'proto' / 'liqi.json')
     return [path for path in required if not path.is_file()]
 
-def _auth_headers(token: str):
+def _auth_headers(token: str) -> dict[str, str]:
     headers = {"X-GitHub-Api-Version": "2022-11-28"}
     if token != "":
         headers["Authorization"] = f"Bearer {token}"
     return headers
 
 
-def _download_liqi_latest_release(token: str):
+def _download_liqi_latest_release(token: str) -> requests.Response:
     req = requests.get(
         "https://api.github.com/repos/Avenshy/MajsoulData/releases/latest",
         timeout=10,
@@ -29,7 +30,7 @@ def _download_liqi_latest_release(token: str):
     )
     return req
 
-def _download_max_latest_release(token: str):
+def _download_max_latest_release(token: str) -> requests.Response:
     req = requests.get(
         "https://api.github.com/repos/Avenshy/MajsoulMax/releases/latest",
         timeout=10,
@@ -37,7 +38,7 @@ def _download_max_latest_release(token: str):
     )
     return req
 
-def _download_liqi_assets(release: dict, token: str):
+def _download_liqi_assets(release: dict[str, Any], token: str) -> dict[str, bytes]:
     assets = {
         item["name"]: item
         for item in release.get("assets", [])
@@ -62,7 +63,7 @@ def _download_liqi_assets(release: dict, token: str):
     return blobs
 
 
-def _validate_blobs(blobs: dict) -> None:
+def _validate_blobs(blobs: dict[str, bytes]) -> None:
     """写盘前校验内容合法性：desc 必须是可解析的 FileDescriptorSet，
     max_data 必须是合法 YAML dict。校验失败抛异常，本地旧文件保持不动。"""
     fds = descriptor_pb2.FileDescriptorSet()
@@ -88,7 +89,7 @@ def _atomic_write(name: str, content: bytes) -> None:
     tmp.write_bytes(content)
     tmp.replace(target)
 
-def _generate_liqi_json():
+def _generate_liqi_json() -> None:
     fds = descriptor_pb2.FileDescriptorSet()
     with open(BASE_DIR / "proto" / "liqi.desc", "rb") as f:
         fds.ParseFromString(f.read())
@@ -116,7 +117,7 @@ def _generate_liqi_json():
         json.dump(rpc_map, f,  separators=(',', ':'),indent =None)
 
 
-def update(max_version, liqi_version, token):
+def update(max_version: str, liqi_version: str, token: str) -> str:
     # RPC 映射可由本地描述文件重建，无需联网下载。
     if (BASE_DIR / 'proto' / 'liqi.desc').is_file() and not (BASE_DIR / 'proto' / 'liqi.json').is_file():
         _generate_liqi_json()

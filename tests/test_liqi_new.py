@@ -1,6 +1,7 @@
 """liqi_new 解析层测试：to_dict 版本兼容 + LiqiProto.parse 消息闭环。"""
 import struct
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -58,6 +59,11 @@ class TestToDict:
         assert "gameUuid" not in d
 
 
+def _ws(content: bytes, from_client: bool) -> Any:
+    """伪 WebSocketMessage：只带 parse/parse_frame 实际读取的 content 与 from_client。"""
+    return SimpleNamespace(content=content, from_client=from_client)
+
+
 def _base_message(method_name: str = "", data: bytes = b"") -> bytes:
     """构造并序列化一个 BaseMessage（method_name + data）。"""
     m = basic_pb2.BaseMessage()
@@ -71,7 +77,7 @@ class TestLiqiProtoParse:
 
     def _parse(self, buf: bytes, from_client: bool = True):
         lp = liqi_new.LiqiProto()
-        flow_msg = SimpleNamespace(content=buf, from_client=from_client)
+        flow_msg = _ws(buf, from_client)
         return lp.parse(flow_msg)
 
     def test_req_then_res_roundtrip(self):
@@ -85,7 +91,7 @@ class TestLiqiProtoParse:
         msg_id = 5
         req_buf = b"\x02" + struct.pack("<H", msg_id) + _base_message(
             ".lq.FastTest.authGame", req_payload.SerializeToString())
-        r = lp.parse(SimpleNamespace(content=req_buf, from_client=True))
+        r = lp.parse(_ws(req_buf, True))
         assert r["id"] == msg_id
         assert r["type"] == liqi_new.MsgType.Req
         assert r["method"] == ".lq.FastTest.authGame"
@@ -98,7 +104,7 @@ class TestLiqiProtoParse:
         res_payload.error.code = 0  # error 是嵌套 Error message
         res_buf = b"\x03" + struct.pack("<H", msg_id) + _base_message(
             "", res_payload.SerializeToString())
-        r2 = lp.parse(SimpleNamespace(content=res_buf, from_client=False))
+        r2 = lp.parse(_ws(res_buf, False))
         assert r2["id"] == msg_id
         assert r2["type"] == liqi_new.MsgType.Res
         assert r2["method"] == ".lq.FastTest.authGame"  # 回填 req 的 method
@@ -114,7 +120,7 @@ class TestLiqiProtoParse:
         notify.type = 2
         buf = b"\x01" + _base_message(".lq.NotifyAccountLevelChange",
                                       notify.SerializeToString())
-        r = lp.parse(SimpleNamespace(content=buf, from_client=False))
+        r = lp.parse(_ws(buf, False))
         assert r["type"] == liqi_new.MsgType.Notify
         assert r["method"] == ".lq.NotifyAccountLevelChange"
         assert r["data"]["origin"]["id"] == 1
@@ -128,7 +134,7 @@ class TestLiqiProtoParse:
         buf = b"\x03" + struct.pack("<H", 99) + _base_message(
             "", res_payload.SerializeToString())
         with pytest.raises(ValueError, match="没有对应请求"):
-            lp.parse(SimpleNamespace(content=buf, from_client=False))
+            lp.parse(_ws(buf, False))
 
     def test_msg_id_reuse_overwrites(self):
         """同一 msg_id 重复 Req：覆盖写 res_type（重连后窗口循环复用是合法场景）。"""
@@ -136,11 +142,11 @@ class TestLiqiProtoParse:
         req_payload = liqi_pb2.ReqAuthGame()
         buf = b"\x02" + struct.pack("<H", 3) + _base_message(
             ".lq.FastTest.authGame", req_payload.SerializeToString())
-        lp.parse(SimpleNamespace(content=buf, from_client=True))
+        lp.parse(_ws(buf, True))
         # 复用同一 msg_id 发另一个 method：不抛异常，登记覆盖为最新
         buf2 = b"\x02" + struct.pack("<H", 3) + _base_message(
             ".lq.Lobby.fetchBagInfo", req_payload.SerializeToString())
-        r = lp.parse(SimpleNamespace(content=buf2, from_client=True))
+        r = lp.parse(_ws(buf2, True))
         assert r["method"] == ".lq.Lobby.fetchBagInfo"
         assert lp.res_type[3][0] == ".lq.Lobby.fetchBagInfo"
 
@@ -151,7 +157,7 @@ def test_invalid_header_does_not_change_state(content):
     lp.res_type[42] = ('.lq.Lobby.loginBeat', liqi_pb2.ResCommon)
     before = lp.res_type.copy()
     with pytest.raises(ValueError):
-        lp.parse(SimpleNamespace(content=content, from_client=True))
+        lp.parse(_ws(content, True))
     assert lp.res_type == before
     assert lp.tot == 0
 
@@ -160,7 +166,7 @@ def test_invalid_header_does_not_change_state(content):
 def test_wrong_direction_rejected(kind, from_client):
     lp = liqi_new.LiqiProto()
     with pytest.raises(ValueError, match='方向错误'):
-        lp.parse(SimpleNamespace(content=kind + b'\x01\x00', from_client=from_client))
+        lp.parse(_ws(kind + b'\x01\x00', from_client))
     assert lp.res_type == {}
 
 
@@ -169,7 +175,7 @@ def test_response_with_method_rejected_without_consuming_request():
     lp.res_type[1] = ('.lq.Lobby.loginBeat', liqi_pb2.ResCommon)
     bad = b'\x03\x01\x00' + _base_message('.lq.Lobby.loginBeat')
     with pytest.raises(ValueError, match='方法名'):
-        lp.parse(SimpleNamespace(content=bad, from_client=False))
+        lp.parse(_ws(bad, False))
     assert 1 in lp.res_type
 
 
@@ -180,10 +186,10 @@ def test_malformed_response_keeps_request_for_valid_response():
     lp.res_type[65535] = ('.lq.Lobby.loginBeat', liqi_pb2.ResCommon)
     prefix = b'\x03\xff\xff'
     with pytest.raises(DecodeError):
-        lp.parse(SimpleNamespace(content=prefix + _base_message(data=b'\xff'), from_client=False))
+        lp.parse(_ws(prefix + _base_message(data=b'\xff'), False))
     assert lp.tot == 0
     assert 65535 in lp.res_type
-    result = lp.parse(SimpleNamespace(content=prefix + _base_message(), from_client=False))
+    result = lp.parse(_ws(prefix + _base_message(), False))
     assert result['id'] == 65535
     assert result['method'] == '.lq.Lobby.loginBeat'
     assert lp.res_type == {}
@@ -198,7 +204,7 @@ def test_response_conversion_failure_keeps_request(monkeypatch):
         raise ValueError('conversion failed')
 
     monkeypatch.setattr(liqi_new, 'to_dict', fail_conversion)
-    response = SimpleNamespace(content=b'\x03\x01\x00' + _base_message(), from_client=False)
+    response = _ws(b'\x03\x01\x00' + _base_message(), False)
     with pytest.raises(ValueError, match='conversion failed'):
         lp.parse(response)
     assert 1 in lp.res_type
@@ -213,9 +219,9 @@ def test_type_prefix_removed_exactly(monkeypatch):
     monkeypatch.setattr(liqi_pb2, 'qRequest', liqi_pb2.ReqCommon, raising=False)
     monkeypatch.setattr(liqi_pb2, 'lResponse', liqi_pb2.ResCommon, raising=False)
     req = b'\x02\x01\x00' + _base_message('.lq.Test.call')
-    lp.parse(SimpleNamespace(content=req, from_client=True))
+    lp.parse(_ws(req, True))
     assert lp.res_type[1] == ('.lq.Test.call', liqi_pb2.ResCommon)
-    lp.parse(SimpleNamespace(content=b'\x03\x01\x00' + _base_message(), from_client=False))
+    lp.parse(_ws(b'\x03\x01\x00' + _base_message(), False))
     assert lp.res_type == {}
 
 
@@ -226,5 +232,5 @@ def test_invalid_reused_request_keeps_previous_match():
     lp.res_type[1] = ('.lq.Lobby.loginBeat', liqi_pb2.ResCommon)
     bad = b'\x02\x01\x00' + _base_message('.lq.FastTest.authGame', b'\xff')
     with pytest.raises(DecodeError):
-        lp.parse(SimpleNamespace(content=bad, from_client=True))
+        lp.parse(_ws(bad, True))
     assert lp.res_type[1] == ('.lq.Lobby.loginBeat', liqi_pb2.ResCommon)

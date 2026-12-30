@@ -4,6 +4,7 @@ mod.__new__(mod) 绕过 __init__（会读写配置文件）；需要的最小状
 """
 import struct
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -59,6 +60,10 @@ class TestDispatchTables:
                 == _RES_HANDLERS[".lq.Lobby.oauth2Login"])
 
 
+def _ws(content: bytes, from_client: bool) -> Any:
+    """伪 WebSocketMessage：mod.main / LiqiProto.parse 只读 content 与 from_client。"""
+    return SimpleNamespace(content=content, from_client=from_client)
+
 def _req_buf(method_name: str, data: bytes, msg_id: int = 1) -> bytes:
     blk = basic_pb2.BaseMessage()
     blk.method_name = method_name
@@ -80,7 +85,7 @@ class TestMainDispatch:
         req.contract = "abc123"
         buf = _req_buf(".lq.Lobby.loginBeat", req.SerializeToString())
         result = test_mod.main(
-            SimpleNamespace(content=buf, from_client=True), lp)
+            _ws(buf, True), lp)
         assert test_mod.contract == "abc123"
         assert result.modify is False and result.drop is False
 
@@ -89,7 +94,7 @@ class TestMainDispatch:
         lp = liqi_new.LiqiProto()
         buf = _req_buf(".lq.Lobby.addFinishedEnding", b"")
         result = test_mod.main(
-            SimpleNamespace(content=buf, from_client=True), lp)
+            _ws(buf, True), lp)
         assert result.drop is True
         assert result.modify is False
 
@@ -102,7 +107,7 @@ class TestMainDispatch:
         buf = _req_buf(".lq.Lobby.changeMainCharacter",
                        req.SerializeToString())
         result = test_mod.main(
-            SimpleNamespace(content=buf, from_client=True), lp)
+            _ws(buf, True), lp)
         assert result.modify is True
         # 设置已保存
         assert test_mod.settings["config"]["character"] == 200002
@@ -119,7 +124,7 @@ class TestMainDispatch:
         lp = liqi_new.LiqiProto()
         buf = _req_buf(".lq.Lobby.unknownMethod", b"\x01\x02\x03")
         result = test_mod.main(
-            SimpleNamespace(content=buf, from_client=True), lp)
+            _ws(buf, True), lp)
         assert result.modify is False and result.drop is False
 
     def test_res_requires_prior_req(self, test_mod):
@@ -127,7 +132,7 @@ class TestMainDispatch:
         lp = liqi_new.LiqiProto()
         buf = _res_buf(42, b"\x00")
         with pytest.raises(ValueError, match="没有对应请求"):
-            test_mod.main(SimpleNamespace(content=buf, from_client=False), lp)
+            test_mod.main(_ws(buf, False), lp)
 
     def test_res_fetch_title_list_modifies(self, test_mod):
         """Res.fetchTitleList：modify=True，称号列表被替换。
@@ -141,12 +146,12 @@ class TestMainDispatch:
         req = liqi_pb2.ReqCommon()
         req_buf = _req_buf(".lq.Lobby.fetchTitleList",
                            req.SerializeToString())
-        lp.parse(SimpleNamespace(content=req_buf, from_client=True))
+        lp.parse(_ws(req_buf, True))
         res = liqi_pb2.ResTitleList()
         res.title_list.extend([1, 2])
         buf = _res_buf(1, res.SerializeToString())
         result = test_mod.main(
-            SimpleNamespace(content=buf, from_client=False), lp)
+            _ws(buf, False), lp)
         assert result.modify is True
         blk = basic_pb2.BaseMessage()
         blk.ParseFromString(result.content[3:])
@@ -167,7 +172,7 @@ class TestMainDispatch:
         v.item_id = 308011
         v.type = 0
         buf = _req_buf(".lq.Lobby.saveCommonViews", req.SerializeToString())
-        test_mod.main(SimpleNamespace(content=buf, from_client=True),
+        test_mod.main(_ws(buf, True),
                       liqi_new.LiqiProto())
         saved = test_mod.settings["config"]["views"][2]
         assert saved["name"] == "kake"
@@ -186,10 +191,10 @@ class TestMainDispatch:
         # 登记 fetchAllCommonViews 的 res_type（addons 层职责，测试手动登记）
         req_buf = _req_buf(".lq.Lobby.fetchAllCommonViews",
                            liqi_pb2.ReqCommon().SerializeToString())
-        lp.parse(SimpleNamespace(content=req_buf, from_client=True))
+        lp.parse(_ws(req_buf, True))
         buf = _res_buf(1, liqi_pb2.ResAllcommonViews().SerializeToString())
         result = test_mod.main(
-            SimpleNamespace(content=buf, from_client=False), lp)
+            _ws(buf, False), lp)
         assert result.modify is True
         blk = basic_pb2.BaseMessage()
         blk.ParseFromString(result.content[3:])
@@ -209,7 +214,7 @@ class TestMainDispatch:
         blk.data = n.SerializeToString()
         buf = b"\x01" + blk.SerializeToString()
         result = test_mod.main(
-            SimpleNamespace(content=buf, from_client=False), lp)
+            _ws(buf, False), lp)
         assert result.drop is True
 
     def test_notify_unknown_passthrough(self, test_mod):
@@ -219,7 +224,7 @@ class TestMainDispatch:
         blk.method_name = ".lq.NotifySomethingUnknown"
         buf = b"\x01" + blk.SerializeToString()
         result = test_mod.main(
-            SimpleNamespace(content=buf, from_client=False), lp)
+            _ws(buf, False), lp)
         assert result.modify is False and result.drop is False
 
     def test_res_auth_game_injects_self_views(self, test_mod):
@@ -238,7 +243,7 @@ class TestMainDispatch:
         # 登记 authGame 的 res_type（addons 层职责，测试手动登记）
         req_buf = _req_buf(".lq.FastTest.authGame",
                            liqi_pb2.ReqAuthGame().SerializeToString())
-        lp.parse(SimpleNamespace(content=req_buf, from_client=True))
+        lp.parse(_ws(req_buf, True))
         res = liqi_pb2.ResAuthGame()
         p = res.players.add()
         p.account_id = 123
@@ -246,7 +251,7 @@ class TestMainDispatch:
         buf = _res_buf(1, res.SerializeToString())
 
         result = test_mod.main(
-            SimpleNamespace(content=buf, from_client=False), lp)
+            _ws(buf, False), lp)
 
         assert result.modify is True
         blk = basic_pb2.BaseMessage()

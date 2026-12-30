@@ -2,18 +2,19 @@
 import re
 import warnings
 from functools import lru_cache
+from typing import Any
 
 PATCH_TAG = '__max_emoji_v1'
 LUA_KEY = b'wrelupqezdfrqdsd'
 
 
-def xor_lua(data):
+def xor_lua(data: bytes) -> bytes:
     return bytes(value ^ LUA_KEY[i % len(LUA_KEY)] for i, value in enumerate(data))
 
 
-def patch_panel(source):
+def patch_panel(source: str) -> str:
     pattern = r'self\.emos=EmojiMgr\.GetUnlockEmojiList\((\w+)\.charid\)'
-    def replace(match):
+    def replace(match: re.Match[str]) -> str:
         character = match[1]
         return (match[0] + ';do local allowed={} '
                 f'for _,id in ipairs({character}.enabled_emoji or {{}})do allowed[id]=true end;'
@@ -27,13 +28,13 @@ def patch_panel(source):
 
 
 @lru_cache(maxsize=8)
-def patch_bundle(body):
+def patch_bundle(body: bytes) -> bytes:
     import UnityPy
     # UnityPy 没有 py.typed，config 与资产方法对类型检查不可见
     UnityPy.config.FALLBACK_UNITY_VERSION = '2022.3.62f2c1'  # pyright: ignore[reportAttributeAccessIssue]
     with warnings.catch_warnings():
         warnings.filterwarnings('ignore', message='No valid Unity version found.*')
-        env = UnityPy.load(body)
+        env: Any = UnityPy.load(body)
         changed = False
         for obj in env.objects:
             if obj.type.name == 'TextAsset':
@@ -51,13 +52,13 @@ def patch_bundle(body):
 
 
 @lru_cache(maxsize=4)
-def panel_bundle_names(body):
+def panel_bundle_names(body: bytes) -> tuple[str, ...]:
     import UnityPy
     # UnityPy 没有 py.typed，config 与资产方法对类型检查不可见
     UnityPy.config.FALLBACK_UNITY_VERSION = '2022.3.62f2c1'  # pyright: ignore[reportAttributeAccessIssue]
     with warnings.catch_warnings():
         warnings.filterwarnings('ignore', message='No valid Unity version found.*')
-        env = UnityPy.load(body)
+        env: Any = UnityPy.load(body)
         for obj in env.objects:
             if obj.type.name != 'MonoBehaviour':
                 continue

@@ -3,9 +3,11 @@ import json
 import os
 import signal
 import sys
+from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 from sys import stdout
+from typing import TYPE_CHECKING, Any
 
 from loguru import logger
 from mitmproxy import ctx, http
@@ -17,6 +19,12 @@ from plugin import update
 from plugin.results import ModResult
 from plugin.storage import save_yaml
 from plugin.traffic import TrafficStats
+
+if TYPE_CHECKING:
+    from liqi_new import LiqiProto
+    from plugin.helper import helper
+    from plugin.mod import mod as ModPlugin
+    from plugin.replace import replace as ReplacePlugin
 
 BASE_DIR = Path(__file__).resolve().parent
 REPLACE_DIR = BASE_DIR / "replace"
@@ -38,7 +46,7 @@ liqi:
 """
 
 
-def _deep_merge(base: dict, override) -> None:
+def _deep_merge(base: dict[str, Any], override: Any) -> None:
     """递归合并 override 到 base（嵌套 dict 逐层合并，防浅合并丢键）。
 
     浅合并（dict.update）在 settings.yaml 只写部分键时会把 plugin_enable/liqi
@@ -62,7 +70,7 @@ def _safe_replace_path(path: str) -> Path | None:
     return target
 
 
-def load_settings():
+def load_settings() -> dict[str, Any]:
     """读取配置并补齐默认项，不检查更新或创建插件。"""
     yaml = YAML()
     settings = yaml.load(DEFAULT_SETTINGS)
@@ -74,7 +82,7 @@ def load_settings():
     return settings
 
 
-def prepare_protocol(settings):
+def prepare_protocol(settings: dict[str, Any]) -> None:
     """在导入协议模块之前完成更新和首次启动的数据准备。"""
     liqi = settings["liqi"]
     if liqi["auto_update"] or update.missing_local_files():
@@ -91,7 +99,7 @@ def prepare_protocol(settings):
         raise SystemExit(1)
 
 
-def create_addon():
+def create_addon() -> "MajsoulMaxAddon":
     settings = load_settings()
     prepare_protocol(settings)
     # 协议模块会在导入时读取 liqi.desc，必须等数据准备好再导入。
@@ -120,7 +128,18 @@ class MajsoulMaxAddon:
     # 只处理雀魂域名流量（双保险：即使其他流量进了代理也不处理）
     _hosts = ("maj-soul.com", "mahjongsoul.com", "majsoul", "catmjstudio", "yo-star.com")
 
-    def __init__(self, protocol_factory, mod_plugin=None, helper_plugin=None, replace_plugin=None):
+    protocol_factory: "Callable[[], LiqiProto]"
+    mod_plugin: "ModPlugin | None"
+    helper_plugin: "helper | None"
+    replace_plugin: "ReplacePlugin | None"
+    emoji_panel_assets: dict[str, dict[str, str]]
+    connections: dict[str, "tuple[LiqiProto, ModPlugin | None]"]
+    traffic: TrafficStats
+
+    def __init__(self, protocol_factory: "Callable[[], LiqiProto]",
+                 mod_plugin: "ModPlugin | None" = None,
+                 helper_plugin: "helper | None" = None,
+                 replace_plugin: "ReplacePlugin | None" = None) -> None:
         self.protocol_factory = protocol_factory
         self.mod_plugin = mod_plugin
         self.helper_plugin = helper_plugin
@@ -129,27 +148,27 @@ class MajsoulMaxAddon:
         self.connections = {}
         self.traffic = TrafficStats()
 
-    def running(self):
+    def running(self) -> None:
         logger.success("改包服务已启动，监听 {}:{}（Ctrl+C 停止）",
                        ctx.options.listen_host, ctx.options.listen_port)
 
-    def _connection(self, flow):
+    def _connection(self, flow: http.HTTPFlow) -> "tuple[LiqiProto, ModPlugin | None]":
         if flow.id not in self.connections:
             plugin = self.mod_plugin.for_connection() if self.mod_plugin is not None else None
             self.connections[flow.id] = (self.protocol_factory(), plugin)
         return self.connections[flow.id]
 
-    def websocket_end(self, flow: http.HTTPFlow):
+    def websocket_end(self, flow: http.HTTPFlow) -> None:
         self.connections.pop(flow.id, None)
         self.traffic.disconnect(flow.id)
 
-    def done(self):
+    def done(self) -> None:
         self.connections.clear()
         self.traffic.clear()
         if self.helper_plugin is not None:
             self.helper_plugin.close()
 
-    def websocket_message(self, flow: http.HTTPFlow):
+    def websocket_message(self, flow: http.HTTPFlow) -> None:
         # 在捕获到WebSocket消息时触发
         assert flow.websocket is not None  # make type checker happy
         if not any(k in flow.request.host for k in self._hosts):
@@ -204,7 +223,7 @@ class MajsoulMaxAddon:
                         logger.warning(f"helper 处理异常，跳过: {e}")
         self.traffic.report()
 
-    def request(self, flow: http.HTTPFlow):
+    def request(self, flow: http.HTTPFlow) -> None:
         # 在捕获到HTTP消息时触发
         if not any(k in flow.request.host for k in self._hosts):
             return
@@ -239,7 +258,7 @@ class MajsoulMaxAddon:
         flow.response = http.Response.make(200, body)
         logger.debug("已替换资源：{}", flow.request.path)
 
-    def response(self, flow: http.HTTPFlow):
+    def response(self, flow: http.HTTPFlow) -> None:
         response = flow.response
         if response is None:
             return
@@ -282,7 +301,7 @@ class MajsoulMaxAddon:
         response.headers['cache-control'] = 'no-store'
 
 
-async def start_mitm(port: int = 23410, addon=None):
+async def start_mitm(port: int = 23410, addon: "MajsoulMaxAddon | None" = None) -> None:
     # 创建 mitmproxy 配置
     # 仅提供本地改包入口；流量接管和出站路由由 Clash Verge TUN 负责。
     if addon is None:
@@ -316,7 +335,7 @@ async def start_mitm(port: int = 23410, addon=None):
         master.shutdown()
 
 
-def main():
+def main() -> None:
     logger.remove()
     logger.add(stdout, colorize=True,
                level=os.environ.get("MAJSOUL_LOG_LEVEL", "INFO").upper(),

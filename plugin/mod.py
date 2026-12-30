@@ -1,5 +1,6 @@
 import random
 from pathlib import Path
+from typing import TYPE_CHECKING, Any, Self
 
 from google.protobuf import json_format
 from loguru import logger
@@ -12,11 +13,21 @@ from proto import basic_pb2, liqi_pb2
 
 from plugin.storage import save_yaml
 
+if TYPE_CHECKING:
+    from mitmproxy.websocket import WebSocketMessage
+
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 
 class mod:
-    def __init__(self,version):
+    version: str
+    yaml: YAML
+    settings: dict[str, Any]
+    safe: dict[str, Any]
+    max_data: dict[str, Any]
+    contract: str
+
+    def __init__(self, version: str) -> None:
         self.version = version
         self.safe = {}
         # loginBeat 之前若收到 fake 类 Req（如换角色），main() 会伪造
@@ -27,7 +38,7 @@ class mod:
         self.LoadSettings()
         logger.success('已载入mod')
 
-    def for_connection(self):
+    def for_connection(self) -> Self:
         """复用本地配置和解锁数据，每个连接独立保存账号快照与保活凭证。"""
         plugin = type(self).__new__(type(self))
         plugin.version = self.version
@@ -38,7 +49,7 @@ class mod:
         plugin.contract = ''
         return plugin
 
-    def LoadSettings(self):
+    def LoadSettings(self) -> None:
         self.settings = self.yaml.load('''\
 # 需要自定义的配置主要集中在这里，大多数无需修改，在游戏内设置即可更新
 config:
@@ -87,7 +98,7 @@ config:
         self.load_max_data()
         self.SaveSettings()
 
-    def _migrate_views_format(self):
+    def _migrate_views_format(self) -> None:
         """迁移 views 结构：老格式 {i: [slots]} → 新格式 {i: {name, values}}，并补齐缺失装扮页。
 
         - 老格式不存 name，迁移时补空串
@@ -106,17 +117,17 @@ config:
                 new_views[idx] = {'name': '', 'values': list(v)}
         self.settings['config']['views'] = new_views
 
-    def _current_views(self) -> dict:
+    def _current_views(self) -> dict[str, Any]:
         """当前装扮页。views_index 来自服务端 useCommonView.index，无范围保证，
         越界时回退 0 页（_migrate_views_format 保证 0 页存在），防 KeyError。"""
         views = self.settings['config']['views']
         idx = self.settings['config']['views_index']
         return views.get(idx) or views.get(0) or {'name': '', 'values': []}
 
-    def SaveSettings(self):
+    def SaveSettings(self) -> None:
         save_yaml(BASE_DIR / 'config' / 'settings.mod.yaml', self.settings, self.yaml)
 
-    def load_max_data(self):
+    def load_max_data(self) -> None:
         with open(BASE_DIR / 'config' / 'max_data.yaml', 'r', encoding='utf-8') as f:
             yaml = YAML()
             self.max_data = yaml.load(f)
@@ -124,7 +135,7 @@ config:
     # ============ 消息分发 ============
     # 每个 case 一个 handler，按 method_name 查字典分发；main() 只做帧解析 + 收尾序列化。
 
-    def main(self, message, liqi_proto) -> ModResult:
+    def main(self, message: "WebSocketMessage", liqi_proto: liqi_new.LiqiProto) -> ModResult:
         buf = message.content
         msg_type, msg_id, msg_block = liqi_new.parse_frame(message)
         if msg_type == liqi_new.MsgType.Notify:
@@ -156,7 +167,7 @@ config:
 
     # ============ Notify handlers ============
 
-    def _notify_account_update(self, msg_block):
+    def _notify_account_update(self, msg_block: basic_pb2.BaseMessage) -> HandlerResult:
         drop = False
         data = liqi_pb2.NotifyAccountUpdate()
         data.ParseFromString(msg_block.data)
@@ -164,7 +175,7 @@ config:
             drop = True
         return HandlerResult(drop=drop, data=data)
 
-    def _notify_room_player_update(self, msg_block):
+    def _notify_room_player_update(self, msg_block: basic_pb2.BaseMessage) -> HandlerResult:
         if not self.safe.get('account_id'):
             # 未登录（safe 未填充）前收到房间更新，无法识别自己，跳过修改
             return HandlerResult()
@@ -184,7 +195,7 @@ config:
                 self._apply_safe_mode(p)
         return HandlerResult(modify=modify, data=data)
 
-    def _req_broadcast_in_game(self, msg_block):
+    def _req_broadcast_in_game(self, msg_block: basic_pb2.BaseMessage) -> HandlerResult:
         mapping = self.safe.get('emoji_mapping')
         if not mapping:
             return HandlerResult()
@@ -195,7 +206,7 @@ config:
         data.content = content
         return HandlerResult(modify=True, data=data)
 
-    def _notify_game_broadcast(self, msg_block):
+    def _notify_game_broadcast(self, msg_block: basic_pb2.BaseMessage) -> HandlerResult:
         mapping = self.safe.get('emoji_mapping')
         if not mapping or mapping['seat'] is None:
             return HandlerResult()
@@ -208,7 +219,7 @@ config:
         data.content = content
         return HandlerResult(modify=True, data=data)
 
-    def _notify_game_finish_reward_v2(self, msg_block):
+    def _notify_game_finish_reward_v2(self, msg_block: basic_pb2.BaseMessage) -> HandlerResult:
         if not self.safe.get('main_character_id'):
             # 未登录（safe 未填充）前收到结算通知，无法定位主角色，跳过修改
             return HandlerResult()
@@ -225,7 +236,7 @@ config:
         data.main_character.level = 5
         return HandlerResult(modify=modify, data=data)
 
-    def _notify_custom_contest_system_msg(self, msg_block):
+    def _notify_custom_contest_system_msg(self, msg_block: basic_pb2.BaseMessage) -> HandlerResult:
         if not self.settings['config']['show_server']:
             return HandlerResult()
         modify = True
@@ -237,7 +248,7 @@ config:
 
     # ============ Req handlers ============
 
-    def _req_change_main_character(self, msg_block):
+    def _req_change_main_character(self, msg_block: basic_pb2.BaseMessage) -> HandlerResult:
         fake = True
         data = liqi_pb2.ReqChangeMainCharacter()
         data.ParseFromString(msg_block.data)
@@ -245,7 +256,7 @@ config:
         self.SaveSettings()
         return HandlerResult(fake=fake, data=data)
 
-    def _req_change_character_skin(self, msg_block):
+    def _req_change_character_skin(self, msg_block: basic_pb2.BaseMessage) -> HandlerResult:
         fake = True
         inject = True
         data = liqi_pb2.ReqChangeCharacterSkin()
@@ -268,10 +279,10 @@ config:
         inject_msg = b'\x01' + basic.SerializeToString()
         return HandlerResult(fake=fake, injected_content=inject_msg if inject else None, data=data)
 
-    def _req_add_finished_ending(self, msg_block):
+    def _req_add_finished_ending(self, msg_block: basic_pb2.BaseMessage) -> HandlerResult:
         return HandlerResult(drop=True)
 
-    def _req_update_character_sort(self, msg_block):
+    def _req_update_character_sort(self, msg_block: basic_pb2.BaseMessage) -> HandlerResult:
         fake = True
         data = liqi_pb2.ReqUpdateCharacterSort()
         data.ParseFromString(msg_block.data)
@@ -281,7 +292,7 @@ config:
         self.SaveSettings()
         return HandlerResult(fake=fake, data=data)
 
-    def _req_use_title(self, msg_block):
+    def _req_use_title(self, msg_block: basic_pb2.BaseMessage) -> HandlerResult:
         fake = True
         data = liqi_pb2.ReqUseTitle()
         data.ParseFromString(msg_block.data)
@@ -289,7 +300,7 @@ config:
         self.SaveSettings()
         return HandlerResult(fake=fake, data=data)
 
-    def _req_set_loading_image(self, msg_block):
+    def _req_set_loading_image(self, msg_block: basic_pb2.BaseMessage) -> HandlerResult:
         fake = True
         data = liqi_pb2.ReqSetLoadingImage()
         data.ParseFromString(msg_block.data)
@@ -298,13 +309,13 @@ config:
         self.SaveSettings()
         return HandlerResult(fake=fake, data=data)
 
-    def _req_save_common_views(self, msg_block):
+    def _req_save_common_views(self, msg_block: basic_pb2.BaseMessage) -> HandlerResult:
         fake = True
         modify = True
         data = liqi_pb2.ReqSaveCommonViews()
         data.ParseFromString(msg_block.data)
         for view in data.views:
-            if view.type == 0 and view.item_id_list != []:
+            if view.type == 0 and len(view.item_id_list) > 0:
                 view.ClearField('item_id_list')
             elif view.type == 1 and view.item_id != 0:
                 view.ClearField('item_id')
@@ -319,27 +330,27 @@ config:
         self.SaveSettings()
         return HandlerResult(modify=modify, fake=fake, data=data)
 
-    def _req_use_common_view(self, msg_block):
+    def _req_use_common_view(self, msg_block: basic_pb2.BaseMessage) -> HandlerResult:
         data = liqi_pb2.ReqUseCommonView()
         data.ParseFromString(msg_block.data)
         self.settings['config']['views_index'] = data.index
         self.SaveSettings()
         return HandlerResult(data=data)
 
-    def _req_auth_game(self, msg_block):
+    def _req_auth_game(self, msg_block: basic_pb2.BaseMessage) -> HandlerResult:
         # 对局使用独立 WebSocket，不能依赖大厅连接的登录状态。
         data = liqi_pb2.ReqAuthGame.FromString(msg_block.data)
         self.safe['account_id'] = data.account_id
         self.safe.pop('emoji_mapping', None)
         return HandlerResult(data=data)
 
-    def _req_login_beat(self, msg_block):
+    def _req_login_beat(self, msg_block: basic_pb2.BaseMessage) -> HandlerResult:
         data = liqi_pb2.ReqLoginBeat()
         data.ParseFromString(msg_block.data)
         self.contract = data.contract
         return HandlerResult(data=data)
 
-    def _req_read_announcement(self, msg_block):
+    def _req_read_announcement(self, msg_block: basic_pb2.BaseMessage) -> HandlerResult:
         fake = False
         data = liqi_pb2.ReqReadAnnouncement()
         data.ParseFromString(msg_block.data)
@@ -347,10 +358,10 @@ config:
             fake = True
         return HandlerResult(fake=fake, data=data)
 
-    def _req_receive_character_rewards(self, msg_block):
+    def _req_receive_character_rewards(self, msg_block: basic_pb2.BaseMessage) -> HandlerResult:
         return HandlerResult(fake=True)
 
-    def _req_set_random_character(self, msg_block):
+    def _req_set_random_character(self, msg_block: basic_pb2.BaseMessage) -> HandlerResult:
         fake = True
         data = liqi_pb2.ReqRandomCharacter()
         data.ParseFromString(msg_block.data)
@@ -376,7 +387,7 @@ config:
     _SAFE_CHARACTER_ID = 200001
     _SAFE_SKIN_ID = 400101
 
-    def _max_out_character(self, character) -> None:
+    def _max_out_character(self, character: Any) -> None:
         """把角色写成满级状态（等级 5、已升级、奖励已领、经验归零）。
 
         character 可以是 Character 字段本身（房间/对局的 character、牌谱的
@@ -387,13 +398,13 @@ config:
         character.rewarded_level.extend(self._REWARDED_LEVELS)
         character.exp = 0
 
-    def _apply_safe_mode(self, player) -> None:
+    def _apply_safe_mode(self, player: Any) -> None:
         """把玩家替换成一姬初始形象；调用方负责判断 safe_mode 开关。"""
         player.character.charid = self._SAFE_CHARACTER_ID
         player.character.skin = self._SAFE_SKIN_ID
         player.avatar_id = self._SAFE_SKIN_ID
 
-    def _fill_characters(self, target):
+    def _fill_characters(self, target: Any) -> None:
         """补全角色数据：注入全部角色/皮肤/称号/结局。
 
         target 需含 characters/skins/main_character_id/character_sort/
@@ -429,7 +440,7 @@ config:
         target.rewarded_endings.extend(
             self.max_data['endings'])
 
-    def _fill_bag(self, bag):
+    def _fill_bag(self, bag: Any) -> None:
         """补全背包：保留原物品（不在 max_data 中）+ 注入 max_data 物品与加载插图。"""
         bag.ClearField('items')
         # 添加原背包物品
@@ -449,7 +460,7 @@ config:
             item.item_id = id
             item.stack = 1
 
-    def _fill_common_views(self, target):
+    def _fill_common_views(self, target: Any) -> None:
         """补全装扮页：写入 views_index 与各装扮页配置（含分组名 name）。
 
         单页配置写坏时只丢弃该页并告警：整块失败会让整个 fetchInfo 响应被外层
@@ -467,12 +478,12 @@ config:
                 target.views.remove(views)
                 logger.warning('装扮页 {} 配置无法写入，已跳过该页：{}', i, e)
 
-    def _fill_title_list(self, target):
+    def _fill_title_list(self, target: Any) -> None:
         """补全称号列表。"""
         target.ClearField('title_list')
         target.title_list.extend(self.max_data['title'])
 
-    def _apply_view_slots(self, views_field, view_dicts) -> int | None:
+    def _apply_view_slots(self, views_field: Any, view_dicts: Any) -> int | None:
         """把本地装扮配置写入 ViewSlot 列表；type=1 随机装扮现场抽一个 item_id。
 
         返回 slot==5 的 item_id（头像框），无则 None。随机候选列表（item_id_list）
@@ -490,7 +501,7 @@ config:
                 frame = slot.item_id
         return frame
 
-    def _apply_self_player(self, player, views_field) -> int | None:
+    def _apply_self_player(self, player: Any, views_field: Any) -> int | None:
         """注入自己的角色/皮肤/昵称/称号/装扮（createRoom/authGame/fetchRoom/fetchGameRecord 共用）。
 
         views_field 为 views 挂载容器（如 character.views / player.views / account.views），
@@ -518,7 +529,7 @@ config:
 
     # ============ Res handlers ============
 
-    def _res_fetch_character_info(self, msg_block):
+    def _res_fetch_character_info(self, msg_block: basic_pb2.BaseMessage) -> HandlerResult:
         modify = True
         data = liqi_pb2.ResCharacterInfo()
         data.ParseFromString(msg_block.data)
@@ -528,7 +539,7 @@ config:
         self.SaveSettings()  # _fill_characters 可能新增默认皮肤映射，需持久化
         return HandlerResult(modify=modify, data=data)
 
-    def _res_login(self, msg_block):
+    def _res_login(self, msg_block: basic_pb2.BaseMessage) -> HandlerResult:
         modify = True
         data = liqi_pb2.ResLogin()
         data.ParseFromString(msg_block.data)
@@ -555,7 +566,7 @@ config:
         data.account.verified = self.settings['config']['verified']
         return HandlerResult(modify=modify, data=data)
 
-    def _res_create_room(self, msg_block):
+    def _res_create_room(self, msg_block: basic_pb2.BaseMessage) -> HandlerResult:
         modify = True
         data = liqi_pb2.ResCreateRoom()
         data.ParseFromString(msg_block.data)
@@ -570,7 +581,7 @@ config:
                 p.nickname = self._prepend_zone(p.account_id, p.nickname)
         return HandlerResult(modify=modify, data=data)
 
-    def _res_auth_game(self, msg_block):
+    def _res_auth_game(self, msg_block: basic_pb2.BaseMessage) -> HandlerResult:
         modify = True
         data = liqi_pb2.ResAuthGame()
         data.ParseFromString(msg_block.data)
@@ -594,7 +605,9 @@ config:
 
         for p in data.players:
             self._max_out_character(p.character)
-            if p.account_id == self.safe['account_id']:
+            server_character: int | None = None
+            server_emojis: list[int] = []
+            if p.account_id == own_id:
                 server_character = p.character.charid
                 server_emojis = list(p.character.enabled_emoji)
                 p.ClearField('views')
@@ -606,7 +619,7 @@ config:
                 p.nickname = self._prepend_zone(p.account_id, p.nickname)
             if self.settings['config']['safe_mode']:
                 self._apply_safe_mode(p)
-            if p.account_id == own_id:
+            if p.account_id == own_id and server_character is not None:
                 send, receive, extra_indices = unlocked_mapping(
                     server_character, p.character.charid, server_emojis)
                 self.safe['emoji_mapping'] = {
@@ -627,7 +640,7 @@ config:
                 self._apply_safe_mode(p)
         return HandlerResult(modify=modify, data=data)
 
-    def _res_fetch_account_info(self, msg_block):
+    def _res_fetch_account_info(self, msg_block: basic_pb2.BaseMessage) -> HandlerResult:
         modify = False
         data = liqi_pb2.ResAccountInfo()
         data.ParseFromString(msg_block.data)
@@ -647,14 +660,14 @@ config:
             data.account.verified = self.settings['config']['verified']
         return HandlerResult(modify=modify, data=data)
 
-    def _res_fetch_title_list(self, msg_block):
+    def _res_fetch_title_list(self, msg_block: basic_pb2.BaseMessage) -> HandlerResult:
         modify = True
         data = liqi_pb2.ResTitleList()
         data.ParseFromString(msg_block.data)
         self._fill_title_list(data)
         return HandlerResult(modify=modify, data=data)
 
-    def _res_fetch_room(self, msg_block):
+    def _res_fetch_room(self, msg_block: basic_pb2.BaseMessage) -> HandlerResult:
         modify = True
         data = liqi_pb2.ResSelfRoom()
         data.ParseFromString(msg_block.data)
@@ -669,7 +682,7 @@ config:
                 p.nickname = self._prepend_zone(p.account_id, p.nickname)
         return HandlerResult(modify=modify, data=data)
 
-    def _res_fetch_bag_info(self, msg_block):
+    def _res_fetch_bag_info(self, msg_block: basic_pb2.BaseMessage) -> HandlerResult:
         modify = True
         data = liqi_pb2.ResBagInfo()
         data.ParseFromString(msg_block.data)
@@ -677,7 +690,7 @@ config:
         self._fill_bag(data.bag)
         return HandlerResult(modify=modify, data=data)
 
-    def _res_fetch_all_common_views(self, msg_block):
+    def _res_fetch_all_common_views(self, msg_block: basic_pb2.BaseMessage) -> HandlerResult:
         modify = True
         data = liqi_pb2.ResAllcommonViews()
         # 先解析服务器返回（本地 views 全量覆盖，但保留字段契约，防未来依赖时炸）
@@ -685,7 +698,7 @@ config:
         self._fill_common_views(data)
         return HandlerResult(modify=modify, data=data)
 
-    def _res_fetch_info(self, msg_block):
+    def _res_fetch_info(self, msg_block: basic_pb2.BaseMessage) -> HandlerResult:
         modify = True
         data = liqi_pb2.ResFetchInfo()
         data.ParseFromString(msg_block.data)
@@ -709,7 +722,7 @@ config:
         self.SaveSettings()  # _fill_characters 可能新增默认皮肤映射，需持久化
         return HandlerResult(modify=modify, data=data)
 
-    def _res_fetch_server_settings(self, msg_block):
+    def _res_fetch_server_settings(self, msg_block: basic_pb2.BaseMessage) -> HandlerResult:
         modify = False
         data = liqi_pb2.ResServerSettings()
         data.ParseFromString(msg_block.data)
@@ -720,7 +733,7 @@ config:
                 'nicknames')
         return HandlerResult(modify=modify, data=data)
 
-    def _res_fetch_game_record(self, msg_block):
+    def _res_fetch_game_record(self, msg_block: basic_pb2.BaseMessage) -> HandlerResult:
         modify = True
         data = liqi_pb2.ResGameRecord()
         data.ParseFromString(msg_block.data)
@@ -736,6 +749,8 @@ config:
                     result+='西: '
                 case 3:
                     result+='北: '
+                case _:
+                    pass  # 异常座位号不写方位，其余逻辑照常
             self._max_out_character(account.character)
             if account.account_id == self.safe['account_id']:
                 result+='（自己）'
@@ -757,7 +772,7 @@ config:
         logger.debug(result)
         return HandlerResult(modify=modify, data=data)
 
-    def _res_fetch_random_character(self, msg_block):
+    def _res_fetch_random_character(self, msg_block: basic_pb2.BaseMessage) -> HandlerResult:
         modify = True
         data = liqi_pb2.ResRandomCharacter()
         json_format.ParseDict(self.settings['config']['random_character'],data)
@@ -765,7 +780,7 @@ config:
 
     # ============ 纯函数（编码/区域） ============
 
-    def get_zone_id(self, id:int):
+    def get_zone_id(self, id: int) -> str:
         i = id >> 23
         if 0 <= i <= 6:
             return '[C' + b'\xef\xbb\xbf'.decode('utf-8') + 'N]'
@@ -776,7 +791,7 @@ config:
         else:
             return '[??]'
 
-    def encodePaipuUUID(self,uuid) :
+    def encodePaipuUUID(self, uuid: str) -> str:
         result = ''
         code0=ord('0')
         codeA=ord('a')
@@ -798,17 +813,17 @@ config:
                 result += char
         return result
 
-    def encode_account_id(self,id:int) :
+    def encode_account_id(self, id: int) -> int:
         return int((7 * id + 1117113 ^ 86216345) + 1358437)
 
-    def encode_account_id2(self,p:int):
+    def encode_account_id2(self, p: int) -> int:
         p = 6139246 ^ p
         H = 67108863
         S = p & ~H
-        Z = p & H
+        z = p & H
         for _ in range(5):
-            Z = (511 & Z) << 17 | Z >> 9
-        return int(Z + S + 1e7)
+            z = (511 & z) << 17 | z >> 9
+        return int(z + S + 1e7)
 
 
 # ============ 分发表：method_name -> handler 方法名 ============

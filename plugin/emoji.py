@@ -2,14 +2,18 @@
 import json
 from functools import lru_cache
 from pathlib import Path
+from typing import Any
+
+# 目录行：(emoji_id, legacy index, kind)
+Row = tuple[int, int | None, str]
 
 
 @lru_cache(maxsize=1)
-def _catalog():
+def _catalog() -> tuple[dict[int, Row], dict[int, list[Row]]]:
     path = Path(__file__).resolve().parent.parent / 'config' / 'emoji_catalog.json'
-    rows = json.loads(path.read_text(encoding='utf-8'))['rows']
-    by_id = {}
-    by_character = {}
+    rows: list[list[Any]] = json.loads(path.read_text(encoding='utf-8'))['rows']
+    by_id: dict[int, Row] = {}
+    by_character: dict[int, list[Row]] = {}
     for emoji_id, index, kind, characters in rows:
         row = (emoji_id, index, kind)
         by_id[emoji_id] = row
@@ -18,7 +22,8 @@ def _catalog():
     return by_id, by_character
 
 
-def unlocked_mapping(server_character, local_character, enabled_emoji):
+def unlocked_mapping(server_character: int, local_character: int,
+                     enabled_emoji: list[int]) -> tuple[dict[int, int], dict[int, int], list[int]]:
     """Match by legacy index AND kind; shared emoji variants may have different IDs.
 
     enabled_emoji is copied from the original authGame response, before MOD
@@ -30,11 +35,11 @@ def unlocked_mapping(server_character, local_character, enabled_emoji):
         (server_character % 100000) * 10000 + index for index in range(9)]
     local_rows = by_character.get(local_character, [])
     local_ids = {row[0] for row in local_rows}
-    candidates = {}
+    candidates: dict[tuple[int, str], list[int]] = {}
     for emoji_id, index, kind in local_rows:
         if index is not None:
             candidates.setdefault((index, kind), []).append(emoji_id)
-    forward = {}
+    forward: dict[int, int] = {}
     for remote_id in allowed:
         if server_character == local_character or remote_id in local_ids:
             forward[remote_id] = remote_id
@@ -46,12 +51,15 @@ def unlocked_mapping(server_character, local_character, enabled_emoji):
         if len(matches) == 1:
             forward[matches[0]] = remote_id
     reverse = {remote: local for local, remote in forward.items()}
-    indices = [by_id[local][1] for local in forward if local in by_id
-               and by_id[local][1] is not None and by_id[local][1] > 8]
+    indices: list[int] = []
+    for local in forward:
+        row = by_id.get(local)
+        if row is not None and row[1] is not None and row[1] > 8:
+            indices.append(row[1])
     return forward, reverse, indices
 
 
-def remap_content(content, mapping):
+def remap_content(content: str, mapping: dict[int, int]) -> str | None:
     try:
         payload = json.loads(content)
     except (ValueError, TypeError):

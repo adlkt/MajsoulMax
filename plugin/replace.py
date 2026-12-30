@@ -1,6 +1,8 @@
 from pathlib import Path
+from typing import Any
 
 from loguru import logger
+from mitmproxy import http
 from ruamel.yaml import YAML
 
 from plugin.storage import save_yaml
@@ -8,12 +10,15 @@ from plugin.storage import save_yaml
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 class replace:
-    def __init__(self):
+    yaml: YAML
+    settings: dict[str, Any]
+
+    def __init__(self) -> None:
         self.yaml = YAML()
         self.LoadSettings()
         logger.success('已载入replace')
 
-    def LoadSettings(self):
+    def LoadSettings(self) -> None:
         self.settings = self.yaml.load('''\
 config:
   http: []
@@ -32,10 +37,10 @@ config:
             if 'http' in local['config']:
                 self.settings['config']['http'] = local['config']['http']
 
-    def SaveSettings(self):
+    def SaveSettings(self) -> None:
         save_yaml(BASE_DIR / 'config' / 'settings.replace.yaml', self.settings, self.yaml)
 
-    def main(self, request):
+    def main(self, request: http.Request) -> str:
         for path in self.settings['config']['http']:
             if path in request.path:
                 return path 

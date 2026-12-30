@@ -3,10 +3,16 @@ import subprocess
 import sys
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
 import addons
+
+
+def _flow(flow_id: str) -> Any:
+    """伪 HTTPFlow：addon._connection 只读 flow.id。"""
+    return SimpleNamespace(id=flow_id)
 
 
 def test_ctrl_c_exits_without_traceback_and_runs_cleanup():
@@ -135,7 +141,7 @@ def test_create_addon_prepares_data_before_constructing_plugins(monkeypatch):
 def test_start_mitm_registers_prepared_addon(monkeypatch):
     import asyncio
 
-    addon = object()
+    addon: Any = object()
     registered = []
     options = []
     ran = []
@@ -187,22 +193,22 @@ def test_service_loads_rpc_map_once_and_shares_only_mapping(tmp_path, monkeypatc
 
     monkeypatch.setattr(liqi_new.json, 'load', load)
     addon = addons.create_addon()
-    first, _ = addon._connection(SimpleNamespace(id='first'))
-    second, _ = addon._connection(SimpleNamespace(id='second'))
+    first, _ = addon._connection(_flow('first'))
+    second, _ = addon._connection(_flow('second'))
     assert len(loads) == 1
     assert first.rpc_map is second.rpc_map
     assert first.res_type is not second.res_type
     first.res_type[1] = ('example', object())
     assert second.res_type == {}
     with pytest.raises(TypeError):
-        first.rpc_map['new'] = {}
+        first.rpc_map['new'] = {}  # pyright: ignore[reportIndexIssue]
     with pytest.raises(TypeError):
-        first.rpc_map['.lq.Test.call']['req'] = 'new'
+        first.rpc_map['.lq.Test.call']['req'] = 'new'  # pyright: ignore[reportIndexIssue]
 
     # 再启动服务读取新映射，不沿用上次运行的缓存。
     target.write_text('{}')
     restarted = addons.create_addon()
-    third, _ = restarted._connection(SimpleNamespace(id='third'))
+    third, _ = restarted._connection(_flow('third'))
     assert third.rpc_map == {}
     assert '.lq.Test.call' in first.rpc_map
     assert len(loads) == 2

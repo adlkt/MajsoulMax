@@ -329,8 +329,8 @@ def test_protocol_isolated_when_mod_disabled():
 
 def test_addon_shutdown_closes_helper():
     closed = []
-    addon = addons.MajsoulMaxAddon(LiqiProto, helper_plugin=SimpleNamespace(
-        close=lambda: closed.append(True)))
+    fake_helper: Any = SimpleNamespace(close=lambda: closed.append(True))
+    addon = addons.MajsoulMaxAddon(LiqiProto, helper_plugin=fake_helper)
     addon.done()
     assert closed == [True]
 
@@ -410,8 +410,8 @@ class TestReplaceFallback:
     @pytest.fixture
     def replacement(self, tmp_path, monkeypatch):
         monkeypatch.setattr(addons, 'REPLACE_DIR', tmp_path)
-        addon = addons.MajsoulMaxAddon(LiqiProto, replace_plugin=SimpleNamespace(
-            main=lambda request: '/img/test.png'))
+        fake_replace: Any = SimpleNamespace(main=lambda request: '/img/test.png')
+        addon = addons.MajsoulMaxAddon(LiqiProto, replace_plugin=fake_replace)
         flow = _make_flow(path='/img/test.png')
         flow.response = None
         return addon, flow, tmp_path / 'img/test.png'

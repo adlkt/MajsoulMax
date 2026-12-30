@@ -3,6 +3,7 @@ from copy import deepcopy
 from pathlib import Path
 from queue import Empty, Full, Queue
 from threading import Thread
+from typing import Any
 
 import requests
 from loguru import logger
@@ -17,7 +18,14 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 
 
 class helper:
-    def __init__(self, queue_size: int = 128):
+    yaml: YAML
+    settings: dict[str, Any]
+    method: list[str]
+    action: list[str]
+    _worker: Thread | None
+    _closed: bool
+
+    def __init__(self, queue_size: int = 128) -> None:
         if queue_size <= 0:
             raise ValueError("helper queue_size 必须大于 0")
         self.yaml = YAML()
@@ -58,7 +66,7 @@ class helper:
         self._closed = False
         logger.success('已载入helper')
 
-    def LoadSettings(self):
+    def LoadSettings(self) -> None:
         self.settings = self.yaml.load('''\
 config:
   api_url: 'https://localhost:12121/' # 小助手的地址
@@ -72,10 +80,10 @@ config:
                 '未检测到helper配置文件，已生成默认配置，如需自定义helper配置请手动修改 ./config/settings.helper.yaml')
             self.SaveSettings()
 
-    def SaveSettings(self):
+    def SaveSettings(self) -> None:
         save_yaml(BASE_DIR / 'config' / 'settings.helper.yaml', self.settings, self.yaml)
 
-    def _enqueue(self, messages):
+    def _enqueue(self, messages: list[dict[str, Any]]) -> None:
         """一条游戏事件及其补发消息作为一批入队，保证顺序且不等待网络。"""
         if self._closed:
             return
@@ -88,7 +96,7 @@ config:
             self._worker = Thread(target=self._send_loop, name="majsoul-helper", daemon=True)
             self._worker.start()
 
-    def _send_loop(self):
+    def _send_loop(self) -> None:
         while True:
             messages = self._queue.get()
             try:
@@ -104,7 +112,7 @@ config:
             finally:
                 self._queue.task_done()
 
-    def close(self):
+    def close(self) -> None:
         """停止接收，丢弃待发送事件；正在进行的请求由超时结束，不阻塞代理退出。"""
         if self._closed:
             return
@@ -119,7 +127,7 @@ config:
                 break
         self._queue.put_nowait(None)
 
-    def _post(self, data):
+    def _post(self, data: dict[str, Any]) -> None:
         """后台发送并校验状态；请求失败只警告，不中断后续消息。"""
         try:
             response = requests.post(
@@ -131,7 +139,7 @@ config:
         except requests.RequestException as e:
             logger.warning(f"[helper] 发送失败（小助手不可达？）：{e}")
 
-    def main(self, result):
+    def main(self, result: dict[str, Any]) -> None:
         if self._closed:
             return
         if result['method'] in self.method:

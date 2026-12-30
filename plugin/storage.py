@@ -4,6 +4,7 @@ from io import StringIO
 from pathlib import Path
 from stat import S_IMODE
 from tempfile import NamedTemporaryFile
+from typing import Any
 
 from ruamel.yaml import YAML
 
@@ -33,7 +34,7 @@ def atomic_write(target: Path, content: bytes) -> bool:
     return True
 
 
-def save_yaml(target: Path, settings, yaml: YAML) -> bool:
+def save_yaml(target: Path, settings: Any, yaml: YAML) -> bool:
     output = StringIO()
     yaml.dump(settings, output)
     return atomic_write(target, output.getvalue().encode('utf-8'))
