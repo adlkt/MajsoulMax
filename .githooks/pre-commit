@@ -1,0 +1,4 @@
+#!/bin/sh
+# pre-commit：跑完整门禁（ruff / pyright / pytest）；紧急时可 git commit --no-verify 跳过
+cd "$(git rev-parse --show-toplevel)" || exit 1
+exec ./tools/check.sh

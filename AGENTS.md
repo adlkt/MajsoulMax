@@ -12,6 +12,7 @@ uv run pytest           # 全量测试（等价于 .venv/bin/python -m pytest）
 uv run ruff check       # 静态检查（E4/E7/E9/F/B；proto 生成代码已在配置里排除）
 uv run pyright          # 类型检查（strict；proto 动态生成类的类型来自同名 .pyi）
 ./tools/check.sh        # 一键门禁：ruff → pyright → pytest；尾部参数透传给 pytest
+git config core.hooksPath .githooks  # 新克隆后执行一次，启用仓库内 pre-commit 门禁（等价于 ./tools/check.sh）
 uv run python tools/gen_proto_stubs.py  # liqi.desc 更新后重建 proto/*.pyi
 ```
 
