@@ -3,7 +3,6 @@ import struct
 from types import SimpleNamespace
 
 import pytest
-from google.protobuf.json_format import MessageToDict
 
 import liqi_new
 from proto import basic_pb2, liqi_pb2

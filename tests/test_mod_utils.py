@@ -4,6 +4,8 @@
 （__init__ 会读写配置文件，测试环境不应触发磁盘写入）。
 """
 import pytest
+from types import SimpleNamespace
+
 from ruamel.yaml import YAML
 
 from plugin.mod import mod
@@ -214,3 +216,59 @@ class TestCurrentViews:
     def test_missing_zero_page_returns_empty(self, pure_mod):
         pure_mod.settings["config"] = {"views_index": 99, "views": {}}
         assert pure_mod._current_views() == {"name": "", "values": []}
+
+
+class TestMaxOutCharacter:
+    """_max_out_character：房间/对局/牌谱共用的满级角色状态。"""
+
+    def test_max_level_state(self, pure_mod):
+        character = liqi_pb2.Character()
+        pure_mod._max_out_character(character)
+        assert character.level == 5
+        assert character.is_upgraded is True
+        assert list(character.rewarded_level) == [1, 2, 3, 4, 5]
+        assert character.exp == 0
+
+
+class TestApplySafeMode:
+    """_apply_safe_mode：地铁模式统一替换为一姬初始形象。"""
+
+    def test_replaced_with_iji(self, pure_mod):
+        player = SimpleNamespace(character=liqi_pb2.Character(), avatar_id=400101)
+        player.character.charid = 200002
+        player.character.skin = 400201
+        pure_mod._apply_safe_mode(player)
+        assert (player.character.charid, player.character.skin, player.avatar_id) == (
+            200001, 400101, 400101)
+
+
+class TestFillCommonViews:
+    """_fill_common_views：单页配置写坏只跳过该页，不能让整帧失效。"""
+
+    def _target(self):
+        return liqi_pb2.ResAllcommonViews()
+
+    def test_valid_page_written(self, pure_mod):
+        pure_mod.settings["config"] = {
+            "views_index": 0,
+            "views": {0: {"name": "主界面",
+                          "values": [{"slot": 0, "type": 0, "item_id": 11}]}},
+        }
+        target = self._target()
+        pure_mod._fill_common_views(target)
+        assert target.use == 0
+        assert len(target.views) == 1
+        assert target.views[0].name == "主界面"
+        assert target.views[0].values[0].item_id == 11
+
+    def test_broken_page_skipped_others_kept(self, pure_mod):
+        pure_mod.settings["config"] = {
+            "views_index": 0,
+            "views": {
+                0: {"name": "ok", "values": [{"slot": 0, "type": 0, "item_id": 1}]},
+                1: {"name": "bad", "values": "不是列表"},
+            },
+        }
+        target = self._target()
+        pure_mod._fill_common_views(target)
+        assert [view.name for view in target.views] == ["ok"]

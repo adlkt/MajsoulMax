@@ -95,6 +95,9 @@ MAJSOUL_LOG_LEVEL=DEBUG ./start.sh
 uv run pytest
 # 或
 .venv/bin/python -m pytest
+
+# 静态检查（E4/E7/E9/F/B；proto 生成代码不参与）
+uv run ruff check
 ```
 
 `tests/test_unity_emoji.py` 中执行前端脚本的用例需要 Node.js，没有 Node 时会自动跳过。

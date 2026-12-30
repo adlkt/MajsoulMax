@@ -15,10 +15,21 @@ dependencies = [
 [dependency-groups]
 dev = [
     "pytest>=8.3",
+    "ruff>=0.14",
 ]
 
 [tool.uv]
 package = false
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+# 生成代码不参与静态检查（liqi_pb2 由 liqi.desc 动态构建，basic_pb2 由 protoc 生成）
+extend-exclude = ["proto/liqi_pb2.py", "proto/basic_pb2.py"]
+
+[tool.ruff.lint]
+# E4/E7/E9 是导入与语法级问题，F 是 pyflakes，B 是 bugbear（遮蔽、死代码、优先级误用）
+select = ["E4", "E7", "E9", "F", "B"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

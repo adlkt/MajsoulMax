@@ -1,5 +1,4 @@
 """plugin/replace.py 配置加载测试：只合并已知键，不被部分配置整块覆盖。"""
-from ruamel.yaml import YAML
 
 from plugin import replace as replace_module
 

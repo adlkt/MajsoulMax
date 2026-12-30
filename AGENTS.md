@@ -9,6 +9,7 @@
 ./start.sh 23411        # 自定义端口，需同步 clash/clash-verge.js 中的 port
 uv run python addons.py # 仅启动改包服务
 uv run pytest           # 全量测试（等价于 .venv/bin/python -m pytest）
+uv run ruff check       # 静态检查（E4/E7/E9/F/B；proto 生成代码已在配置里排除）
 ```
 
 - 依赖用 `uv` 管理，虚拟环境在项目根 `.venv`；不要用系统 Python 或其他 venv 跑。

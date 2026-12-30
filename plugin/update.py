@@ -71,13 +71,13 @@ def _validate_blobs(blobs: dict) -> None:
         if not fds.file:
             raise ValueError("无 file 条目")
     except Exception as e:
-        raise ValueError(f"liqi.desc 内容校验失败（非 FileDescriptorSet？）: {e}")
+        raise ValueError(f"liqi.desc 内容校验失败（非 FileDescriptorSet？）: {e}") from e
     try:
         data = YAML().load(blobs["max_data.yaml"])
         if not isinstance(data, dict):
             raise ValueError("顶层不是 dict")
     except Exception as e:
-        raise ValueError(f"max_data.yaml 内容校验失败（非合法 YAML？）: {e}")
+        raise ValueError(f"max_data.yaml 内容校验失败（非合法 YAML？）: {e}") from e
 
 
 def _atomic_write(name: str, content: bytes) -> None:

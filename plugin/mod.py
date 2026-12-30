@@ -178,9 +178,7 @@ config:
             if self.settings['config']['show_server']:
                 p.nickname = self._prepend_zone(p.account_id, p.nickname)
             if self.settings['config']['safe_mode']:
-                p.character.charid=200001
-                p.character.skin=400101
-                p.avatar_id= 400101
+                self._apply_safe_mode(p)
         return HandlerResult(modify=modify, data=data)
 
     def _req_broadcast_in_game(self, msg_block):
@@ -256,10 +254,7 @@ config:
         character = update_data.update.character.characters.add()
         character.charid = data.character_id
         character.skin = data.skin
-        character.exp = 0
-        character.is_upgraded = True
-        character.level = 5
-        character.rewarded_level.extend([1, 2, 3, 4, 5])
+        self._max_out_character(character)
         if self.settings['config']['emoji']:
             character.extra_emoji.extend(
                 self.max_data['emoji'][character.charid])
@@ -371,6 +366,30 @@ config:
         """昵称前加服务器标识（[CN]/[JP]/[EN]/[??]）。"""
         return self.get_zone_id(account_id) + nickname
 
+    # 虚构角色状态：房间、对局、牌谱等所有展示点统一写成满级已升级
+    _MAX_LEVEL = 5
+    _REWARDED_LEVELS = (1, 2, 3, 4, 5)
+    # 地铁模式统一形象：一姬初始形态
+    _SAFE_CHARACTER_ID = 200001
+    _SAFE_SKIN_ID = 400101
+
+    def _max_out_character(self, character) -> None:
+        """把角色写成满级状态（等级 5、已升级、奖励已领、经验归零）。
+
+        character 可以是 Character 字段本身（房间/对局的 character、牌谱的
+        account.character），不要传外层 player。
+        """
+        character.level = self._MAX_LEVEL
+        character.is_upgraded = True
+        character.rewarded_level.extend(self._REWARDED_LEVELS)
+        character.exp = 0
+
+    def _apply_safe_mode(self, player) -> None:
+        """把玩家替换成一姬初始形象；调用方负责判断 safe_mode 开关。"""
+        player.character.charid = self._SAFE_CHARACTER_ID
+        player.character.skin = self._SAFE_SKIN_ID
+        player.avatar_id = self._SAFE_SKIN_ID
+
     def _fill_characters(self, target):
         """补全角色数据：注入全部角色/皮肤/称号/结局。
 
@@ -383,10 +402,7 @@ config:
         for c in self.max_data['character']:
             character = target.characters.add()
             character.charid = c
-            character.exp = 0
-            character.is_upgraded = True
-            character.level = 5
-            character.rewarded_level.extend([1, 2, 3, 4, 5])
+            self._max_out_character(character)
             if c not in character_keys:
                 self.settings['config']['characters'][c] = self._default_skin_id(c)
             character.skin = self.settings['config']['characters'][c]
@@ -431,14 +447,22 @@ config:
             item.stack = 1
 
     def _fill_common_views(self, target):
-        """补全装扮页：写入 views_index 与各装扮页配置（含分组名 name）。"""
+        """补全装扮页：写入 views_index 与各装扮页配置（含分组名 name）。
+
+        单页配置写坏时只丢弃该页并告警：整块失败会让整个 fetchInfo 响应被外层
+        异常边界跳过，结果是所有解锁项一起失效，代价远大于缺一页装扮。
+        """
         target.use = self.settings['config']['views_index']
         target.ClearField('views')
         for i, view in self.settings['config']['views'].items():
             views = target.views.add()
-            json_format.ParseDict(
-                {'index': i, 'name': view.get('name', ''),
-                 'values': view['values']}, views)
+            try:
+                json_format.ParseDict(
+                    {'index': i, 'name': view.get('name', ''),
+                     'values': view['values']}, views)
+            except Exception as e:
+                target.views.remove(views)
+                logger.warning('装扮页 {} 配置无法写入，已跳过该页：{}', i, e)
 
     def _fill_title_list(self, target):
         """补全称号列表。"""
@@ -533,10 +557,7 @@ config:
         data = liqi_pb2.ResCreateRoom()
         data.ParseFromString(msg_block.data)
         for p in data.room.persons:
-            p.character.is_upgraded = True
-            p.character.level = 5
-            p.character.rewarded_level.extend([1, 2, 3, 4, 5])
-            p.character.exp = 0
+            self._max_out_character(p.character)
             if p.account_id == self.safe['account_id']:
                 p.character.ClearField('views')
                 frame = self._apply_self_player(p, p.character.views)
@@ -567,10 +588,7 @@ config:
                 data.game_config.meta.mode_id =24
 
         for p in data.players:
-            p.character.level = 5
-            p.character.is_upgraded = True
-            p.character.rewarded_level.extend([1, 2, 3, 4, 5])
-            p.character.exp = 0
+            self._max_out_character(p.character)
             if p.account_id == self.safe['account_id']:
                 server_character = p.character.charid
                 server_emojis = list(p.character.enabled_emoji)
@@ -582,9 +600,7 @@ config:
             if self.settings['config']['show_server']:
                 p.nickname = self._prepend_zone(p.account_id, p.nickname)
             if self.settings['config']['safe_mode']:
-                p.character.charid=200001
-                p.character.skin=400101
-                p.avatar_id= 400101
+                self._apply_safe_mode(p)
             if p.account_id == own_id:
                 send, receive, extra_indices = unlocked_mapping(
                     server_character, p.character.charid, server_emojis)
@@ -601,14 +617,9 @@ config:
                 p.character.ClearField('extra_emoji')
                 p.character.extra_emoji.extend(extra_indices)
         for p in data.robots:
-            p.character.level = 5
-            p.character.is_upgraded = True
-            p.character.rewarded_level.extend([1, 2, 3, 4, 5])
-            p.character.exp = 0
+            self._max_out_character(p.character)
             if self.settings['config']['safe_mode']:
-                p.character.charid=200001
-                p.character.skin=400101
-                p.avatar_id= 400101
+                self._apply_safe_mode(p)
         return HandlerResult(modify=modify, data=data)
 
     def _res_fetch_account_info(self, msg_block):
@@ -643,10 +654,7 @@ config:
         data = liqi_pb2.ResSelfRoom()
         data.ParseFromString(msg_block.data)
         for p in data.room.persons:
-            p.character.is_upgraded = True
-            p.character.level = 5
-            p.character.rewarded_level.extend([1, 2, 3, 4, 5])
-            p.character.exp = 0
+            self._max_out_character(p.character)
             if p.account_id == self.safe['account_id']:
                 p.character.ClearField('views')
                 frame = self._apply_self_player(p, p.character.views)
@@ -723,10 +731,7 @@ config:
                     result+='西: '
                 case 3:
                     result+='北: '
-            account.character.level = 5
-            account.character.is_upgraded = True
-            account.character.rewarded_level.extend([1, 2, 3, 4, 5])
-            account.character.exp = 0
+            self._max_out_character(account.character)
             if account.account_id == self.safe['account_id']:
                 result+='（自己）'
                 account.ClearField('views')
@@ -734,9 +739,7 @@ config:
                 if frame is not None:
                     account.avatar_frame = frame
             elif self.settings['config']['safe_mode']:
-                account.character.charid=200001
-                account.character.skin=400101
-                account.avatar_id= 400101
+                self._apply_safe_mode(account)
             if self.settings['config']['show_server']:
                 account.nickname = self._prepend_zone(account.account_id, account.nickname)
 
@@ -798,7 +801,7 @@ config:
         H = 67108863
         S = p & ~H
         Z = p & H
-        for i in range(5):
+        for _ in range(5):
             Z = (511 & Z) << 17 | Z >> 9
         return int(Z + S + 1e7)
 

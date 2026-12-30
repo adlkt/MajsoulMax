@@ -119,7 +119,9 @@ def decode(data: bytes):
     data = bytearray(data)
     k = len(keys)
     d = len(data)
-    for i, j in enumerate(data):
-        u = (23 ^ d) + 5 * i + keys[i % k] & 255
-        data[i] ^= u
+    for i, value in enumerate(data):
+        # 掩码由「长度 ^ 23」+「位置 * 5」+ 循环 key 叠加后取低 8 位；先加后截断，
+        # 写成 mask 变量是为了不被 & 的优先级误读。
+        mask = ((23 ^ d) + 5 * i + keys[i % k]) & 255
+        data[i] = value ^ mask
     return bytes(data)
