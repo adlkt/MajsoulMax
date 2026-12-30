@@ -2,7 +2,7 @@
 import json
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 # 目录行：(emoji_id, legacy index, kind)
 Row = tuple[int, int | None, str]
@@ -64,12 +64,15 @@ def remap_content(content: str, mapping: dict[int, int]) -> str | None:
         payload = json.loads(content)
     except (ValueError, TypeError):
         return None
-    if not isinstance(payload, dict) or type(payload.get('emo_id')) is not int:
+    if not isinstance(payload, dict):
         return None
-    original = payload['emo_id']
+    data = cast(dict[str, Any], payload)
+    original = data.get('emo_id')
+    if type(original) is not int:
+        return None
     target = mapping.get(original)
     if target is None or target == original:
         return None
-    payload['emo_id'] = target
-    return json.dumps(payload, ensure_ascii=False, separators=(',', ':'))
+    data['emo_id'] = target
+    return json.dumps(data, ensure_ascii=False, separators=(',', ':'))
 

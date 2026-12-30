@@ -1,20 +1,19 @@
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from loguru import logger
 from mitmproxy import http
-from ruamel.yaml import YAML
 
-from plugin.storage import save_yaml
+from plugin.storage import new_yaml, save_yaml
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 class replace:
-    yaml: YAML
+    yaml: Any
     settings: dict[str, Any]
 
     def __init__(self) -> None:
-        self.yaml = YAML()
+        self.yaml = new_yaml()
         self.LoadSettings()
         logger.success('已载入replace')
 
@@ -33,9 +32,12 @@ config:
             return
         # 只合并已知键（与 addons.py / mod.py 的覆盖语义一致）：用户只写部分键时，
         # 其余默认值保留，不会被整块覆盖。
-        if isinstance(local, dict) and isinstance(local.get('config'), dict):
-            if 'http' in local['config']:
-                self.settings['config']['http'] = local['config']['http']
+        if isinstance(local, dict):
+            known = cast(dict[str, Any], local)
+            if isinstance(known.get('config'), dict):
+                config = cast(dict[str, Any], known['config'])
+                if 'http' in config:
+                    self.settings['config']['http'] = config['http']
 
     def SaveSettings(self) -> None:
         save_yaml(BASE_DIR / 'config' / 'settings.replace.yaml', self.settings, self.yaml)

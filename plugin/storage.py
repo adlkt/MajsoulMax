@@ -9,6 +9,15 @@ from typing import Any
 from ruamel.yaml import YAML
 
 
+def new_yaml() -> Any:
+    """构造 ruamel.yaml 的 YAML 实例。
+
+    ruamel.yaml 没有类型存根，strict 模式下它的成员会被解析成 Unknown；
+    统一在这里实例化、调用方用 Any 承载，把无类型库的边界收在这一处。
+    """
+    return YAML()
+
+
 def atomic_write(target: Path, content: bytes) -> bool:
     try:
         if target.read_bytes() == content:
@@ -34,7 +43,7 @@ def atomic_write(target: Path, content: bytes) -> bool:
     return True
 
 
-def save_yaml(target: Path, settings: Any, yaml: YAML) -> bool:
+def save_yaml(target: Path, settings: Any, yaml: Any) -> bool:
     output = StringIO()
     yaml.dump(settings, output)
     return atomic_write(target, output.getvalue().encode('utf-8'))

@@ -31,7 +31,7 @@ def patch_panel(source: str) -> str:
 def patch_bundle(body: bytes) -> bytes:
     import UnityPy
     # UnityPy 没有 py.typed，config 与资产方法对类型检查不可见
-    UnityPy.config.FALLBACK_UNITY_VERSION = '2022.3.62f2c1'  # pyright: ignore[reportAttributeAccessIssue]
+    UnityPy.config.FALLBACK_UNITY_VERSION = '2022.3.62f2c1'  # pyright: ignore[reportAttributeAccessIssue, reportUnknownMemberType]
     with warnings.catch_warnings():
         warnings.filterwarnings('ignore', message='No valid Unity version found.*')
         env: Any = UnityPy.load(body)
@@ -55,7 +55,7 @@ def patch_bundle(body: bytes) -> bytes:
 def panel_bundle_names(body: bytes) -> tuple[str, ...]:
     import UnityPy
     # UnityPy 没有 py.typed，config 与资产方法对类型检查不可见
-    UnityPy.config.FALLBACK_UNITY_VERSION = '2022.3.62f2c1'  # pyright: ignore[reportAttributeAccessIssue]
+    UnityPy.config.FALLBACK_UNITY_VERSION = '2022.3.62f2c1'  # pyright: ignore[reportAttributeAccessIssue, reportUnknownMemberType]
     with warnings.catch_warnings():
         warnings.filterwarnings('ignore', message='No valid Unity version found.*')
         env: Any = UnityPy.load(body)

@@ -7,28 +7,28 @@ from typing import Any
 
 import requests
 from loguru import logger
-from ruamel.yaml import YAML
 
 import liqi_new
 from proto import liqi_pb2 as pb
 
-from plugin.storage import save_yaml
+from plugin.storage import new_yaml, save_yaml
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 
 class helper:
-    yaml: YAML
+    yaml: Any
     settings: dict[str, Any]
     method: list[str]
     action: list[str]
     _worker: Thread | None
     _closed: bool
+    _queue: Queue[list[dict[str, Any]] | None]
 
     def __init__(self, queue_size: int = 128) -> None:
         if queue_size <= 0:
             raise ValueError("helper queue_size 必须大于 0")
-        self.yaml = YAML()
+        self.yaml = new_yaml()
         self.LoadSettings()
         self.method = [
             ".lq.Lobby.oauth2Login",
@@ -140,6 +140,7 @@ config:
             logger.warning(f"[helper] 发送失败（小助手不可达？）：{e}")
 
     def main(self, result: dict[str, Any]) -> None:
+        data: Any
         if self._closed:
             return
         if result['method'] in self.method:
@@ -153,7 +154,7 @@ config:
                 else:
                     return
             elif result['method'] == '.lq.FastTest.syncGame':  # 重新进入对局时
-                actions = []
+                actions: list[dict[str, Any]] = []
                 for item in result['data']['game_restore']['actions']:
                     if item['data'] == '':
                         actions.append({'name': item['name'], 'data': {}})
@@ -170,7 +171,7 @@ config:
                 data = {'sync_game_actions': actions}
             else:
                 data = result['data']
-            messages = [data]
+            messages: list[dict[str, Any]] = [data]
             if 'liqi' in data:  # 与主消息在同一批中按顺序补发立直消息。
                 messages.append(data['liqi'])
             self._enqueue(messages)

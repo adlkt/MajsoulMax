@@ -1,17 +1,16 @@
 import random
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Self
+from typing import TYPE_CHECKING, Any, Self, cast
 
 from google.protobuf import json_format
 from loguru import logger
-from ruamel.yaml import YAML
 
 import liqi_new
 from plugin.results import HandlerResult, ModResult
 from plugin.emoji import remap_content, unlocked_mapping
 from proto import basic_pb2, liqi_pb2
 
-from plugin.storage import save_yaml
+from plugin.storage import new_yaml, save_yaml
 
 if TYPE_CHECKING:
     from mitmproxy.websocket import WebSocketMessage
@@ -21,7 +20,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 
 class mod:
     version: str
-    yaml: YAML
+    yaml: Any
     settings: dict[str, Any]
     safe: dict[str, Any]
     max_data: dict[str, Any]
@@ -33,7 +32,7 @@ class mod:
         # loginBeat 之前若收到 fake 类 Req（如换角色），main() 会伪造
         # ReqLoginBeat 保活包；先给空串兜底，防 AttributeError
         self.contract = ''
-        self.yaml = YAML()
+        self.yaml = new_yaml()
         self.max_data = {}
         self.LoadSettings()
         logger.success('已载入mod')
@@ -84,7 +83,7 @@ config:
 ''')
         try:
             with open(BASE_DIR / 'config' / 'settings.mod.yaml', 'r', encoding='utf-8') as f:
-                temp = YAML()
+                temp = new_yaml()
                 localyaml = temp.load(f)
                 for i in self.settings.keys():
                     if i in localyaml.keys():
@@ -105,13 +104,14 @@ config:
         - 新格式加载时保留已存 name
         - 缺失的装扮页（0-9 之外或未定义）补空结构，防止 views_index 越界 KeyError
         """
-        new_views = {}
+        new_views: dict[int, dict[str, Any]] = {}
         for idx in range(10):
             v = self.settings['config']['views'].get(idx, [])
             if isinstance(v, dict):
+                entry = cast(dict[str, Any], v)
                 new_views[idx] = {
-                    'name': v.get('name', ''),
-                    'values': v.get('values', []),
+                    'name': entry.get('name', ''),
+                    'values': entry.get('values', []),
                 }
             else:
                 new_views[idx] = {'name': '', 'values': list(v)}
@@ -129,7 +129,7 @@ config:
 
     def load_max_data(self) -> None:
         with open(BASE_DIR / 'config' / 'max_data.yaml', 'r', encoding='utf-8') as f:
-            yaml = YAML()
+            yaml = new_yaml()
             self.max_data = yaml.load(f)
 
     # ============ 消息分发 ============

@@ -5,7 +5,8 @@ from typing import Any
 import requests
 from google.protobuf import descriptor_pb2, descriptor_pool
 from loguru import logger
-from ruamel.yaml import YAML
+
+from plugin.storage import new_yaml
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 LIQI_FILES = {"max_data.yaml": "config", "liqi.desc": "proto"}
@@ -48,7 +49,7 @@ def _download_liqi_assets(release: dict[str, Any], token: str) -> dict[str, byte
         missing = {name for name in LIQI_FILES.keys() if name not in assets}
         raise FileNotFoundError(f"发布页缺少文件: {missing}")
 
-    blobs = {}
+    blobs: dict[str, bytes] = {}
     for name in LIQI_FILES.keys():
         item = assets[name]
         logger.warning(f"下载 {name} 中……")
@@ -74,7 +75,7 @@ def _validate_blobs(blobs: dict[str, bytes]) -> None:
     except Exception as e:
         raise ValueError(f"liqi.desc 内容校验失败（非 FileDescriptorSet？）: {e}") from e
     try:
-        data = YAML().load(blobs["max_data.yaml"])
+        data = new_yaml().load(blobs["max_data.yaml"])
         if not isinstance(data, dict):
             raise ValueError("顶层不是 dict")
     except Exception as e:

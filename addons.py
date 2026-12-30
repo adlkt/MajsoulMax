@@ -13,11 +13,11 @@ from loguru import logger
 from mitmproxy import ctx, http
 from mitmproxy.options import Options
 from mitmproxy.tools.dump import DumpMaster
-from ruamel.yaml import YAML, YAMLError
+from ruamel.yaml import YAMLError
 
 from plugin import update
 from plugin.results import ModResult
-from plugin.storage import save_yaml
+from plugin.storage import new_yaml, save_yaml
 from plugin.traffic import TrafficStats
 
 if TYPE_CHECKING:
@@ -72,7 +72,7 @@ def _safe_replace_path(path: str) -> Path | None:
 
 def load_settings() -> dict[str, Any]:
     """读取配置并补齐默认项，不检查更新或创建插件。"""
-    yaml = YAML()
+    yaml = new_yaml()
     settings = yaml.load(DEFAULT_SETTINGS)
     try:
         with open(BASE_DIR / "config" / "settings.yaml", encoding="utf-8") as f:
@@ -91,7 +91,7 @@ def prepare_protocol(settings: dict[str, Any]) -> None:
             version = update.update(VERSION, liqi["liqi_version"], liqi["github_token"])
             if version != liqi["liqi_version"]:
                 liqi["liqi_version"] = version
-                save_yaml(BASE_DIR / "config" / "settings.yaml", settings, YAML())
+                save_yaml(BASE_DIR / "config" / "settings.yaml", settings, new_yaml())
         except Exception as e:
             logger.critical(f"更新失败！可能会导致部分消息无法解析！错误：{e}")
     if missing := update.missing_local_files():
@@ -237,8 +237,9 @@ class MajsoulMaxAddon:
             if path in self.emoji_panel_assets:
                 flow.metadata['max_emoji_panel'] = True
             if flow.metadata.get('max_emoji_panel') or path.endswith('.loader.js') or path.endswith('/bundle_info_so.majset'):
+                request_headers: Any = flow.request.headers
                 for header in ('if-none-match', 'if-modified-since'):
-                    flow.request.headers.pop(header, None)
+                    request_headers.pop(header, None)
         if self.replace_plugin is None:
             return
         path = self.replace_plugin.main(flow.request)
@@ -296,8 +297,9 @@ class MajsoulMaxAddon:
             logger.warning('Unity 表情面板补丁失败，保留原资源：{}', e)
             return
         response.content = patched
+        response_headers: Any = response.headers
         for header in ('etag', 'last-modified'):
-            response.headers.pop(header, None)
+            response_headers.pop(header, None)
         response.headers['cache-control'] = 'no-store'
 
 
@@ -317,7 +319,7 @@ async def start_mitm(port: int = 23410, addon: "MajsoulMaxAddon | None" = None) 
         "flow_detail": 0,
         "termlog_verbosity": "warn",
     }
-    master = DumpMaster(opts)
+    master: Any = DumpMaster(opts)
     master.options.update(**extra)
     # 加载自定义插件
     master.addons.add(addon)
