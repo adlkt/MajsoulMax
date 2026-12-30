@@ -36,7 +36,7 @@ uv run python tools/gen_proto_stubs.py  # liqi.desc 更新后重建 proto/*.pyi
 | `plugin/traffic.py` | WebSocket 流量与 RPC 往返延迟汇总（10 秒区间、60 秒超时、pending 上限） |
 | `plugin/results.py` | `HandlerResult` / `ModResult` 数据类，不依赖协议或运行配置 |
 | `proto/` | `liqi_pb2.py` 从 `liqi.desc` 动态构建；`liqi.json` 由 `liqi.desc` 生成；`basic_pb2.py` 为静态生成代码；`liqi_pb2.pyi` / `basic_pb2.pyi` 是给类型检查用的存根（由 `tools/gen_proto_stubs.py` 生成） |
-| `tools/` | 开发期脚本：`gen_proto_stubs.py` 从协议数据生成 `proto/*.pyi`；`check.sh` 一键串跑 ruff / pyright / pytest |
+| `tools/` | 开发期脚本：`gen_proto_stubs.py` 从协议数据生成 `proto/*.pyi`；`bench.py` 热路径微基准（不参与门禁）；`check.sh` 一键串跑 ruff / pyright / pytest |
 | `config/` | 运行配置、`max_data.yaml`、`emoji_catalog.json` |
 | `clash/` | Clash Verge 扩展脚本与静态规则参考 |
 | `tests/` | 单元/集成测试，全部无网络 I/O、不写真实配置文件 |
