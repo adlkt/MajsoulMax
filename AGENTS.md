@@ -11,6 +11,7 @@ uv run python addons.py # 仅启动改包服务
 uv run pytest           # 全量测试（等价于 .venv/bin/python -m pytest）
 uv run ruff check       # 静态检查（E4/E7/E9/F/B；proto 生成代码已在配置里排除）
 uv run pyright          # 类型检查（strict；proto 动态生成类的类型来自同名 .pyi）
+./tools/check.sh        # 一键门禁：ruff → pyright → pytest；尾部参数透传给 pytest
 uv run python tools/gen_proto_stubs.py  # liqi.desc 更新后重建 proto/*.pyi
 ```
 
@@ -34,7 +35,7 @@ uv run python tools/gen_proto_stubs.py  # liqi.desc 更新后重建 proto/*.pyi
 | `plugin/traffic.py` | WebSocket 流量与 RPC 往返延迟汇总（10 秒区间、60 秒超时、pending 上限） |
 | `plugin/results.py` | `HandlerResult` / `ModResult` 数据类，不依赖协议或运行配置 |
 | `proto/` | `liqi_pb2.py` 从 `liqi.desc` 动态构建；`liqi.json` 由 `liqi.desc` 生成；`basic_pb2.py` 为静态生成代码；`liqi_pb2.pyi` / `basic_pb2.pyi` 是给类型检查用的存根（由 `tools/gen_proto_stubs.py` 生成） |
-| `tools/` | 开发期脚本：`gen_proto_stubs.py` 从协议数据生成 `proto/*.pyi` |
+| `tools/` | 开发期脚本：`gen_proto_stubs.py` 从协议数据生成 `proto/*.pyi`；`check.sh` 一键串跑 ruff / pyright / pytest |
 | `config/` | 运行配置、`max_data.yaml`、`emoji_catalog.json` |
 | `clash/` | Clash Verge 扩展脚本与静态规则参考 |
 | `tests/` | 单元/集成测试，全部无网络 I/O、不写真实配置文件 |

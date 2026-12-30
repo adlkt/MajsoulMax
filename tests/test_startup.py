@@ -249,6 +249,7 @@ def test_service_loads_rpc_map_once_and_shares_only_mapping(tmp_path: Path, monk
     assert first.res_type is not second.res_type
     first.res_type[1] = ('example', object())
     assert second.res_type == {}
+    # rpc_map 是只读 MappingProxyType，故意写入验证共享映射不可被修改
     with pytest.raises(TypeError):
         first.rpc_map['new'] = {}  # pyright: ignore[reportIndexIssue]
     with pytest.raises(TypeError):
