@@ -145,6 +145,9 @@ config:
             msg_block.method_name = '.lq.Lobby.loginBeat'
         content = None
         if result.modify or result.fake:
+            # modify/fake 必须有 data，否则下面序列化就是空指针；先显式报错便于定位
+            if data is None:
+                raise ValueError("modify/fake 结果缺少 data")
             msg_block.data = data.SerializeToString()
             prefix = buf[:1] if msg_type == liqi_new.MsgType.Notify else buf[:3]
             content = prefix + msg_block.SerializeToString()
@@ -575,7 +578,9 @@ config:
         if data.HasField('error') and data.error.code:
             return HandlerResult()
         own_id = self.safe.get('account_id')
-        own_seat = list(data.seat_list).index(own_id) if own_id in data.seat_list else None
+        own_seat = None
+        if own_id is not None and own_id in data.seat_list:
+            own_seat = list(data.seat_list).index(own_id)
         if self.settings['config']['bianjietishi']:
             data.game_config.mode.detail_rule.bianjietishi = True
             if data.game_config.meta.mode_id == 15 :

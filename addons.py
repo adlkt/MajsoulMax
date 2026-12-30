@@ -176,7 +176,7 @@ class MajsoulMaxAddon:
                 ctx.master.commands.call(
                     "inject.websocket", flow, True, modification.injected_content, False
                 )
-            if modification.modify:
+            if modification.content is not None:
                 message.content = modification.content
         try:
             result = liqi_proto.parse(message) # 解析消息
@@ -240,19 +240,24 @@ class MajsoulMaxAddon:
         logger.debug("已替换资源：{}", flow.request.path)
 
     def response(self, flow: http.HTTPFlow):
+        response = flow.response
+        if response is None:
+            return
         if self.mod_plugin is None or not any(k in flow.request.host for k in self._hosts):
             return
         path = flow.request.path.partition('?')[0]
-        if flow.response.status_code != 200:
+        if response.status_code != 200:
             return
         is_loader = path.endswith('.loader.js') and '/Build/' in path
         is_index = path.startswith('/assetbundles/') and path.endswith('/bundle_info_so.majset')
         is_panel = flow.metadata.get('max_emoji_panel', False)
         if not (is_loader or is_index or is_panel):
             return
+        body = response.content
+        if not body:
+            return
         from plugin.unity_emoji import PATCH_TAG, patch_bundle, panel_bundle_names
         try:
-            body = flow.response.content
             if is_loader:
                 bootstrap = (BASE_DIR / 'plugin' / 'unity_emoji_bootstrap.js').read_bytes()
                 patched = body + b'\n' + bootstrap
@@ -264,17 +269,17 @@ class MajsoulMaxAddon:
                 return
             elif is_panel:
                 patched = patch_bundle(body)
-                flow.response.headers['x-majsoulmax-emoji-panel'] = PATCH_TAG
+                response.headers['x-majsoulmax-emoji-panel'] = PATCH_TAG
                 logger.info('已更新 Unity 对局表情面板')
             else:
                 return
         except Exception as e:
             logger.warning('Unity 表情面板补丁失败，保留原资源：{}', e)
             return
-        flow.response.content = patched
+        response.content = patched
         for header in ('etag', 'last-modified'):
-            flow.response.headers.pop(header, None)
-        flow.response.headers['cache-control'] = 'no-store'
+            response.headers.pop(header, None)
+        response.headers['cache-control'] = 'no-store'
 
 
 async def start_mitm(port: int = 23410, addon=None):

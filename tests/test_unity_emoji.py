@@ -1,4 +1,5 @@
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 from mitmproxy import http
@@ -7,7 +8,8 @@ from addons import MajsoulMaxAddon
 from plugin.unity_emoji import PATCH_TAG, patch_panel
 
 
-def flow(path, body=b'original'):
+def flow(path, body=b'original') -> Any:
+    """只带 addon 需要字段的伪 flow；请求/响应用真的 mitmproxy 对象，其余字段留空。"""
     return SimpleNamespace(request=http.Request.make('GET', 'https://game.maj-soul.com'+path),
                            response=http.Response.make(200, body), metadata={})
 

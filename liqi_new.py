@@ -7,6 +7,7 @@ from inspect import signature
 from pathlib import Path
 from struct import unpack
 from types import MappingProxyType
+from typing import Any
 
 from google.protobuf.json_format import MessageToDict
 
@@ -25,10 +26,12 @@ def _default_fields_parameter(converter):
 
 
 def to_dict(proto_obj):
+    # 参数名随 protobuf 版本变化，只能动态拼；dict 显式标 Any 以免被当成固定关键字
+    kwargs: dict[str, Any] = {_default_fields_parameter(MessageToDict): True}
     return MessageToDict(
         proto_obj,
         preserving_proto_field_name=True,
-        **{_default_fields_parameter(MessageToDict): True},
+        **kwargs,
     )
 
 
@@ -116,12 +119,13 @@ class LiqiProto:
 
 def decode(data: bytes):
     keys = [0x84, 0x5E, 0x4E, 0x42, 0x39, 0xA2, 0x1F, 0x60, 0x1C]
-    data = bytearray(data)
+    # 入参保持 bytes（对外契约不变），解码在可变副本上原地做
+    buf = bytearray(data)
     k = len(keys)
-    d = len(data)
-    for i, value in enumerate(data):
+    d = len(buf)
+    for i, value in enumerate(buf):
         # 掩码由「长度 ^ 23」+「位置 * 5」+ 循环 key 叠加后取低 8 位；先加后截断，
         # 写成 mask 变量是为了不被 & 的优先级误读。
         mask = ((23 ^ d) + 5 * i + keys[i % k]) & 255
-        data[i] = value ^ mask
-    return bytes(data)
+        buf[i] = value ^ mask
+    return bytes(buf)

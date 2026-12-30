@@ -3,8 +3,10 @@
 这些方法不依赖实例状态（不读 self.settings），用 mod.__new__ 绕过 __init__
 （__init__ 会读写配置文件，测试环境不应触发磁盘写入）。
 """
-import pytest
 from types import SimpleNamespace
+from typing import Any
+
+import pytest
 
 from ruamel.yaml import YAML
 
@@ -117,7 +119,8 @@ class TestMigrateViewsFormat:
             0: [{"slot": 1, "item_id": 308011}],
         }}}
         pure_mod._migrate_views_format()
-        v = pure_mod.settings["config"]["views"]
+        # 迁移前是 {i: [slots]}，迁移后才是 {i: {name, values}}，故内容按迁移后取用
+        v: dict[int, Any] = pure_mod.settings["config"]["views"]
         assert len(v) == 10, "缺失装扮页应补齐 0-9"
         assert v[0]["values"] == [{"slot": 1, "item_id": 308011}]
         assert all(v[i] == {"name": "", "values": []} for i in range(1, 10))

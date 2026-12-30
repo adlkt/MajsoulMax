@@ -4,6 +4,7 @@
 验证 addon → mod 处理 → liqi 解析 → 日志全链路。不做网络 I/O。
 """
 from types import SimpleNamespace
+from typing import Any
 from uuid import uuid4
 
 import pytest
@@ -39,7 +40,12 @@ class FakeMessage:
 
 
 def _make_flow(host: str = "game.maj-soul.com", path: str = "/1/ws",
-               messages=None):
+               messages=None) -> Any:
+    """构造只含 addon 实际读取字段的伪 flow。
+
+    这些测试走的是 addon 的回调本体，伪对象不需要 HTTPFlow 的全部分支，
+    因此返回 Any；真实的请求/响应对象由 mitmproxy 的 make 系列创建。
+    """
     flow = SimpleNamespace(id=str(uuid4()))
     flow.request = SimpleNamespace(host=host, path=path)
     flow.websocket = SimpleNamespace(messages=messages or [])

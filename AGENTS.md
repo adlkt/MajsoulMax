@@ -10,6 +10,8 @@
 uv run python addons.py # 仅启动改包服务
 uv run pytest           # 全量测试（等价于 .venv/bin/python -m pytest）
 uv run ruff check       # 静态检查（E4/E7/E9/F/B；proto 生成代码已在配置里排除）
+uv run pyright          # 类型检查（basic；proto 动态生成类的类型来自同名 .pyi）
+uv run python tools/gen_proto_stubs.py  # liqi.desc 更新后重建 proto/*.pyi
 ```
 
 - 依赖用 `uv` 管理，虚拟环境在项目根 `.venv`；不要用系统 Python 或其他 venv 跑。
@@ -31,7 +33,8 @@ uv run ruff check       # 静态检查（E4/E7/E9/F/B；proto 生成代码已在
 | `plugin/storage.py` | YAML 原子写入：内容未变跳过、保留权限、临时文件 + rename |
 | `plugin/traffic.py` | WebSocket 流量与 RPC 往返延迟汇总（10 秒区间、60 秒超时、pending 上限） |
 | `plugin/results.py` | `HandlerResult` / `ModResult` 数据类，不依赖协议或运行配置 |
-| `proto/` | `liqi_pb2.py` 从 `liqi.desc` 动态构建；`liqi.json` 由 `liqi.desc` 生成；`basic_pb2.py` 为静态生成代码 |
+| `proto/` | `liqi_pb2.py` 从 `liqi.desc` 动态构建；`liqi.json` 由 `liqi.desc` 生成；`basic_pb2.py` 为静态生成代码；`liqi_pb2.pyi` / `basic_pb2.pyi` 是给类型检查用的存根（由 `tools/gen_proto_stubs.py` 生成） |
+| `tools/` | 开发期脚本：`gen_proto_stubs.py` 从协议数据生成 `proto/*.pyi` |
 | `config/` | 运行配置、`max_data.yaml`、`emoji_catalog.json` |
 | `clash/` | Clash Verge 扩展脚本与静态规则参考 |
 | `tests/` | 单元/集成测试，全部无网络 I/O、不写真实配置文件 |
@@ -83,6 +86,7 @@ uv run ruff check       # 静态检查（E4/E7/E9/F/B；proto 生成代码已在
 - **`mod._req_auth_game` / `_res_auth_game` 表情逻辑**：必须使用服务器返回的 `enabled_emoji` 和原始 `server_character` 计算映射；不能用本地配置推断服务器权限；重新认证时清除旧 `emoji_mapping`。
 - **日志脱敏与级别**：默认 INFO。逐条游戏消息、`/ob`、资源替换、牌谱详情只在 DEBUG 输出，且只记录方向、方法名、状态、长度，不打印 payload/凭证（`tests/test_addon_integration.py` 会检查 INFO 安静、DEBUG 不含密文数据）。不要在消息高频路径新增 INFO 日志。
 - **协议数据更新**：`plugin/update.py` 下载后先校验（`liqi.desc` 必须可解析出 FileDescriptorSet，`max_data.yaml` 必须是 YAML dict），再原子写入；不要绕过校验直接把响应写盘。`proto/liqi_pb2.py` 是从 `liqi.desc` 动态构建的，更新流程不会覆盖它；`proto/basic_pb2.py` 不要手改。
+- **类型存根**：`proto/liqi_pb2.pyi` 与 `proto/basic_pb2.pyi` 由 `tools/gen_proto_stubs.py` 生成，是 pyright 能看到 `liqi_pb2.*` 字段的唯一来源。改了 `liqi.desc` 或 `basic.proto` 后必须重跑生成脚本，否则存根与实际协议脱节（运行时不报错，但类型检查会给出错误的字段信息）。两份 `.pyi` 不要手改。
 - **`liqi_pb2.py`** 已做 protobuf 3.x/4-6.x/7.x+ 三态兼容；`liqi_new.to_dict()` 通过检测转换函数参数兼容 protobuf 新旧版本，不要在调用处硬编码版本参数。
 - **版本号两处同步**：`addons.py:VERSION`（带 `v` 前缀，用于与 GitHub tag 比较）与 `pyproject.toml:version`（不带前缀）。
 - **`config/settings.yaml` 可能含 GitHub token**：绝不要提交真实 token。
@@ -92,7 +96,7 @@ uv run ruff check       # 静态检查（E4/E7/E9/F/B；proto 生成代码已在
 
 - 禁止网络 I/O、禁止写真实配置文件。已有 fixture 会替换 `ctx.master`，测试用临时 `tmp_path` 并 monkeypatch `BASE_DIR` 或 `SaveSettings`。
 - 构造 `mod` 实例可用 `mod.__new__(mod)` 绕过会读写 yaml 的 `__init__`，再手动注入 `safe` / `settings`；集成测试也可用临时目录构造真实实例。
-- flow/message 用 `types.SimpleNamespace` 或测试内的 Fake 对象模拟，不用真实 mitmproxy 连接。
+- flow/message 用 `types.SimpleNamespace` 或测试内的 Fake 对象模拟，不用真实 mitmproxy 连接。这类伪对象与 `HTTPFlow` 结构不同，helper 返回类型标 `Any` 并在 docstring 说明，不要 `cast` 成 `HTTPFlow`（会让 pyright 按真实类型检查 Optional 分支，噪音更大）。
 - 改动对应测试位置：
   - 启动/配置合并/更新流程：`tests/test_startup.py`、`tests/test_update.py`
   - addon 消息链、域名过滤、`/ob`、连接隔离、日志、替换、表情集成：`tests/test_addon_integration.py`

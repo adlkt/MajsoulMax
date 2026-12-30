@@ -29,7 +29,8 @@ def patch_panel(source):
 @lru_cache(maxsize=8)
 def patch_bundle(body):
     import UnityPy
-    UnityPy.config.FALLBACK_UNITY_VERSION = '2022.3.62f2c1'
+    # UnityPy 没有 py.typed，config 与资产方法对类型检查不可见
+    UnityPy.config.FALLBACK_UNITY_VERSION = '2022.3.62f2c1'  # pyright: ignore[reportAttributeAccessIssue]
     with warnings.catch_warnings():
         warnings.filterwarnings('ignore', message='No valid Unity version found.*')
         env = UnityPy.load(body)
@@ -46,13 +47,14 @@ def patch_bundle(body):
                     changed = True
         if not changed:
             raise ValueError('Unity emoji panel asset not found')
-        return env.file.save(packer='lz4')
+        return env.file.save(packer='lz4')  # pyright: ignore[reportAttributeAccessIssue]
 
 
 @lru_cache(maxsize=4)
 def panel_bundle_names(body):
     import UnityPy
-    UnityPy.config.FALLBACK_UNITY_VERSION = '2022.3.62f2c1'
+    # UnityPy 没有 py.typed，config 与资产方法对类型检查不可见
+    UnityPy.config.FALLBACK_UNITY_VERSION = '2022.3.62f2c1'  # pyright: ignore[reportAttributeAccessIssue]
     with warnings.catch_warnings():
         warnings.filterwarnings('ignore', message='No valid Unity version found.*')
         env = UnityPy.load(body)
