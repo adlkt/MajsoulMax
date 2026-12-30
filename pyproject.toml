@@ -36,7 +36,7 @@ select = ["E4", "E7", "E9", "F", "B"]
 [tool.pyright]
 venvPath = "."
 venv = ".venv"
-typeCheckingMode = "basic"
+typeCheckingMode = "strict"
 # liqi_pb2.py 运行时动态构建，类型信息由同名 .pyi 提供；生成文件本身不参与分析。
 exclude = [
     "**/.venv",

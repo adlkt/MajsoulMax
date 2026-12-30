@@ -1,4 +1,5 @@
 """配置保存失败不会破坏原文件，重复保存不替换原文件。"""
+from typing import Any
 from pathlib import Path
 
 import pytest
@@ -6,29 +7,30 @@ from ruamel.yaml import YAML
 from ruamel.yaml.representer import RepresenterError
 
 from plugin import storage
+from plugin.storage import new_yaml
 
 
-def test_atomic_replace_and_unchanged_skip(tmp_path, monkeypatch):
+def test_atomic_replace_and_unchanged_skip(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     target = tmp_path / 'config/settings.yaml'
     assert storage.save_yaml(target, {'config': {'角色': 200001}}, YAML()) is True
     original = target.stat()
 
-    def no_temp(**kwargs):
+    def no_temp(**kwargs: Any) -> None:
         pytest.fail('unchanged settings created a temporary file')
 
     monkeypatch.setattr(storage, 'NamedTemporaryFile', no_temp)
     assert storage.save_yaml(target, {'config': {'角色': 200001}}, YAML()) is False
     assert target.stat().st_ino == original.st_ino
     assert target.stat().st_mtime_ns == original.st_mtime_ns
-    assert YAML().load(target)['config']['角色'] == 200001
+    assert new_yaml().load(target)['config']['角色'] == 200001
     assert list(target.parent.iterdir()) == [target]
 
 
-def test_replace_failure_preserves_original_and_removes_temp(tmp_path, monkeypatch):
+def test_replace_failure_preserves_original_and_removes_temp(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     target = tmp_path / 'settings.yaml'
     target.write_bytes(b'original')
 
-    def fail_replace(source, destination):
+    def fail_replace(source: Path, destination: Path) -> None:
         assert destination == target
         assert source.read_bytes() == b'new'
         assert target.read_bytes() == b'original'
@@ -41,11 +43,11 @@ def test_replace_failure_preserves_original_and_removes_temp(tmp_path, monkeypat
     assert list(tmp_path.iterdir()) == [target]
 
 
-def test_flush_failure_preserves_original_and_removes_temp(tmp_path, monkeypatch):
+def test_flush_failure_preserves_original_and_removes_temp(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     target = tmp_path / 'settings.yaml'
     target.write_bytes(b'original')
 
-    def fail_sync(fd):
+    def fail_sync(fd: int) -> None:
         raise OSError('disk write failed')
 
     monkeypatch.setattr(storage.os, 'fsync', fail_sync)
@@ -55,7 +57,7 @@ def test_flush_failure_preserves_original_and_removes_temp(tmp_path, monkeypatch
     assert list(tmp_path.iterdir()) == [target]
 
 
-def test_yaml_serialization_failure_leaves_original_untouched(tmp_path):
+def test_yaml_serialization_failure_leaves_original_untouched(tmp_path: Path) -> None:
     target = tmp_path / 'settings.yaml'
     target.write_bytes(b'original')
     with pytest.raises(RepresenterError):
@@ -64,7 +66,7 @@ def test_yaml_serialization_failure_leaves_original_untouched(tmp_path):
     assert list(tmp_path.iterdir()) == [target]
 
 
-def test_preserves_file_permissions(tmp_path):
+def test_preserves_file_permissions(tmp_path: Path) -> None:
     target = tmp_path / 'settings.yaml'
     target.write_bytes(b'original')
     target.chmod(0o600)
@@ -73,7 +75,7 @@ def test_preserves_file_permissions(tmp_path):
 
 
 @pytest.mark.parametrize('module_name', ['mod', 'helper', 'replace'])
-def test_plugins_save_atomically_without_backup(module_name, tmp_path, monkeypatch):
+def test_plugins_save_atomically_without_backup(module_name: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     import importlib
 
     module = importlib.import_module(f'plugin.{module_name}')
@@ -90,5 +92,5 @@ def test_plugins_save_atomically_without_backup(module_name, tmp_path, monkeypat
     assert target.stat().st_mtime_ns == original.st_mtime_ns
     instance.settings['config']['value'] = 2
     instance.SaveSettings()
-    assert YAML().load(target)['config']['value'] == 2
+    assert new_yaml().load(target)['config']['value'] == 2
     assert list(target.parent.iterdir()) == [target]

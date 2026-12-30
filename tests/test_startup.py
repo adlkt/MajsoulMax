@@ -1,4 +1,7 @@
 """启动流程测试：导入无副作用，数据先准备、插件后创建。"""
+
+# 测试直接驱动私有钩子与内部表，关闭「私有成员访问」规则
+# pyright: reportPrivateUsage=false
 import subprocess
 import sys
 from pathlib import Path
@@ -15,7 +18,7 @@ def _flow(flow_id: str) -> Any:
     return SimpleNamespace(id=flow_id)
 
 
-def test_ctrl_c_exits_without_traceback_and_runs_cleanup():
+def test_ctrl_c_exits_without_traceback_and_runs_cleanup() -> None:
     script = '''
 import asyncio
 import os
@@ -41,7 +44,7 @@ addons.main()
     assert '改包服务已停止' in result.stdout
 
 
-def test_import_does_not_initialize_runtime():
+def test_import_does_not_initialize_runtime() -> None:
     script = '''
 import sys
 import builtins
@@ -76,7 +79,7 @@ assert not hasattr(addons, "liqi_proto")
     assert result.returncode == 0, result.stderr
 
 
-def test_partial_settings_keep_defaults(tmp_path, monkeypatch):
+def test_partial_settings_keep_defaults(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(addons, 'BASE_DIR', tmp_path)
     (tmp_path / 'config').mkdir()
     (tmp_path / 'config/settings.yaml').write_text('plugin_enable:\n  mod: false\n')
@@ -87,22 +90,32 @@ def test_partial_settings_keep_defaults(tmp_path, monkeypatch):
     assert addons.load_settings()['plugin_enable']['helper'] is False
 
 
-def test_prepare_missing_files_even_if_update_disabled(monkeypatch):
+def test_prepare_missing_files_even_if_update_disabled(monkeypatch: pytest.MonkeyPatch) -> None:
     settings = {'liqi': {'auto_update': False, 'liqi_version': 'test', 'github_token': ''}}
-    calls = []
+    calls: list[tuple[Any, ...]] = []
     missing = iter([[addons.BASE_DIR / 'proto/liqi.desc'], []])
-    monkeypatch.setattr(addons.update, 'missing_local_files', lambda: next(missing))
-    monkeypatch.setattr(addons.update, 'update', lambda *args: calls.append(args) or args[1])
+
+    def missing_files() -> list[Path]:
+        return next(missing)
+
+    def fake_update(*args: Any) -> Any:
+        calls.append(args)
+        return args[1]
+
+    monkeypatch.setattr(addons.update, 'missing_local_files', missing_files)
+    monkeypatch.setattr(addons.update, 'update', fake_update)
     addons.prepare_protocol(settings)
     assert len(calls) == 1
 
 
-def test_missing_files_stop_startup_after_update_failure(monkeypatch):
+def test_missing_files_stop_startup_after_update_failure(monkeypatch: pytest.MonkeyPatch) -> None:
     settings = {'liqi': {'auto_update': True, 'liqi_version': 'test', 'github_token': ''}}
-    monkeypatch.setattr(addons.update, 'missing_local_files',
-                        lambda: [addons.BASE_DIR / 'proto/liqi.desc'])
+    def missing_files() -> list[Path]:
+        return [addons.BASE_DIR / 'proto/liqi.desc']
 
-    def fail_update(*args):
+    monkeypatch.setattr(addons.update, 'missing_local_files', missing_files)
+
+    def fail_update(*args: Any) -> None:
         raise RuntimeError('offline')
 
     monkeypatch.setattr(addons.update, 'update', fail_update)
@@ -110,26 +123,45 @@ def test_missing_files_stop_startup_after_update_failure(monkeypatch):
         addons.prepare_protocol(settings)
 
 
-def test_update_failure_can_use_existing_files(monkeypatch):
+def test_update_failure_can_use_existing_files(monkeypatch: pytest.MonkeyPatch) -> None:
     settings = {'liqi': {'auto_update': True, 'liqi_version': 'test', 'github_token': ''}}
-    monkeypatch.setattr(addons.update, 'missing_local_files', lambda: [])
+    def missing_files() -> list[Path]:
+        return []
 
-    def fail_update(*args):
+    monkeypatch.setattr(addons.update, 'missing_local_files', missing_files)
+
+    def fail_update(*args: Any) -> None:
         raise RuntimeError('offline')
 
     monkeypatch.setattr(addons.update, 'update', fail_update)
     addons.prepare_protocol(settings)
 
 
-def test_create_addon_prepares_data_before_constructing_plugins(monkeypatch):
-    events = []
+def test_create_addon_prepares_data_before_constructing_plugins(monkeypatch: pytest.MonkeyPatch) -> None:
+    events: list[str] = []
     settings = {'plugin_enable': {'mod': True, 'helper': False, 'replace': False}}
-    monkeypatch.setattr(addons, 'load_settings', lambda: settings)
-    monkeypatch.setattr(addons, 'prepare_protocol', lambda settings: events.append('prepare'))
-    monkeypatch.setitem(sys.modules, 'plugin.mod', SimpleNamespace(
-        mod=lambda version: events.append('mod') or object()))
+
+    def load_settings() -> dict[str, Any]:
+        return settings
+
+    def prepare_protocol(settings: dict[str, Any]) -> None:
+        events.append('prepare')
+
+    def make_mod(version: str) -> object:
+        events.append('mod')
+        return object()
+
+    def make_proto(**kwargs: Any) -> object:
+        return object()
+
+    def load_rpc_map() -> dict[str, Any]:
+        return {}
+
+    monkeypatch.setattr(addons, 'load_settings', load_settings)
+    monkeypatch.setattr(addons, 'prepare_protocol', prepare_protocol)
+    monkeypatch.setitem(sys.modules, 'plugin.mod', SimpleNamespace(mod=make_mod))
     monkeypatch.setitem(sys.modules, 'liqi_new', SimpleNamespace(
-        LiqiProto=lambda **kwargs: object(), load_rpc_map=lambda: {}))
+        LiqiProto=make_proto, load_rpc_map=load_rpc_map))
     addon = addons.create_addon()
     assert events == ['prepare', 'mod']
     assert addon.mod_plugin is not None
@@ -138,33 +170,45 @@ def test_create_addon_prepares_data_before_constructing_plugins(monkeypatch):
     assert addon.connections == {}
 
 
-def test_start_mitm_registers_prepared_addon(monkeypatch):
+def test_start_mitm_registers_prepared_addon(monkeypatch: pytest.MonkeyPatch) -> None:
     import asyncio
 
     addon: Any = object()
-    registered = []
-    options = []
-    ran = []
+    registered: list[Any] = []
+    options: list[dict[str, Any]] = []
+    ran: list[bool] = []
+
+    def record_options(**kwargs: Any) -> None:
+        options.append(kwargs)
+
+    def record_addon(instance: Any) -> None:
+        registered.append(instance)
 
     class Master:
-        def __init__(self, opts):
+        def __init__(self, opts: Any) -> None:
             assert opts.listen_host == '127.0.0.1'
             assert opts.listen_port == 23411
-            self.options = SimpleNamespace(update=lambda **kwargs: options.append(kwargs))
-            self.addons = SimpleNamespace(add=lambda instance: registered.append(instance))
+            self.options = SimpleNamespace(update=record_options)
+            self.addons = SimpleNamespace(add=record_addon)
 
-        def shutdown(self):
+        def shutdown(self) -> None:
             pass
 
-        async def run(self):
+        async def run(self) -> None:
             ran.append(True)
 
-    monkeypatch.setattr(addons, 'DumpMaster', Master)
-    monkeypatch.setattr(addons, 'create_addon', lambda: pytest.fail('addon initialized twice'))
+    def fail_create_addon() -> Any:
+        pytest.fail('addon initialized twice')
 
-    async def start():
+    def ignore_signal(*args: Any) -> None:
+        pass
+
+    monkeypatch.setattr(addons, 'DumpMaster', Master)
+    monkeypatch.setattr(addons, 'create_addon', fail_create_addon)
+
+    async def start() -> None:
         loop = asyncio.get_running_loop()
-        monkeypatch.setattr(loop, 'add_signal_handler', lambda *args: None)
+        monkeypatch.setattr(loop, 'add_signal_handler', ignore_signal)
         await addons.start_mitm(23411, addon)
 
     asyncio.run(start())
@@ -173,21 +217,26 @@ def test_start_mitm_registers_prepared_addon(monkeypatch):
     assert options[0]['flow_detail'] == 0
 
 
-def test_service_loads_rpc_map_once_and_shares_only_mapping(tmp_path, monkeypatch):
+def test_service_loads_rpc_map_once_and_shares_only_mapping(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     import json
     import liqi_new
 
-    monkeypatch.setattr(addons, 'load_settings', lambda: {
-        'plugin_enable': {'mod': False, 'helper': False, 'replace': False}})
-    monkeypatch.setattr(addons, 'prepare_protocol', lambda settings: None)
+    def load_settings() -> dict[str, Any]:
+        return {'plugin_enable': {'mod': False, 'helper': False, 'replace': False}}
+
+    def prepare_protocol(settings: dict[str, Any]) -> None:
+        pass
+
+    monkeypatch.setattr(addons, 'load_settings', load_settings)
+    monkeypatch.setattr(addons, 'prepare_protocol', prepare_protocol)
     monkeypatch.setattr(liqi_new, 'BASE_DIR', tmp_path)
     (tmp_path / 'proto').mkdir()
     target = tmp_path / 'proto/liqi.json'
     target.write_text(json.dumps({'.lq.Test.call': {'req': '.lq.ReqCommon', 'resp': '.lq.ResCommon'}}))
     original_load = liqi_new.json.load
-    loads = []
+    loads: list[Any] = []
 
-    def load(file):
+    def load(file: Any) -> Any:
         loads.append(file.name)
         return original_load(file)
 

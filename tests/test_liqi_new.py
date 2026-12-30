@@ -12,7 +12,7 @@ from proto import basic_pb2, liqi_pb2
 class TestToDict:
     """to_dict 是 protobuf 版本兼容封装，必须在当前版本（7.x）与旧版参数路径都能工作。"""
 
-    def test_current_version_works(self):
+    def test_current_version_works(self) -> None:
         """当前 protobuf（7.x，always_print 路径）应正常输出，且包含无 presence 的默认值字段。"""
         req = liqi_pb2.ReqAuthGame()
         req.account_id = 123
@@ -24,11 +24,12 @@ class TestToDict:
 
     @pytest.mark.parametrize('parameter', [
         'including_default_value_fields', 'always_print_fields_with_no_presence'])
-    def test_parameter_detected_once(self, monkeypatch, parameter):
+    def test_parameter_detected_once(self, monkeypatch: pytest.MonkeyPatch, parameter: Any) -> None:
         from inspect import Parameter, Signature
 
-        calls = []
-        def converter(proto_obj, **kwargs):
+        calls: list[Any] = []
+
+        def converter(proto_obj: Any, **kwargs: Any) -> dict[str, Any]:
             assert kwargs == {'preserving_proto_field_name': True, parameter: True}
             calls.append(proto_obj)
             return {'account_id': 7}
@@ -37,8 +38,9 @@ class TestToDict:
             Parameter('proto_obj', Parameter.POSITIONAL_OR_KEYWORD),
             Parameter(parameter, Parameter.KEYWORD_ONLY, default=False)])
         original_signature = liqi_new.signature
-        detections = []
-        def detect(function):
+        detections: list[Any] = []
+
+        def detect(function: Any) -> Any:
             detections.append(function)
             return original_signature(function)
 
@@ -50,7 +52,7 @@ class TestToDict:
         assert len(calls) == 2
         assert detections == [converter]
 
-    def test_preserves_proto_field_names(self):
+    def test_preserves_proto_field_names(self) -> None:
         """preserving_proto_field_name=True 应保持下划线命名而非 camelCase。"""
         req = liqi_pb2.ReqAuthGame()
         req.game_uuid = "uuid-1"
@@ -75,12 +77,12 @@ def _base_message(method_name: str = "", data: bytes = b"") -> bytes:
 class TestLiqiProtoParse:
     """parse 的 Req/Res 闭环：模拟真实 WS 帧字节流。"""
 
-    def _parse(self, buf: bytes, from_client: bool = True):
+    def _parse(self, buf: bytes, from_client: bool = True) -> dict[str, Any]:
         lp = liqi_new.LiqiProto()
         flow_msg = _ws(buf, from_client)
         return lp.parse(flow_msg)
 
-    def test_req_then_res_roundtrip(self):
+    def test_req_then_res_roundtrip(self) -> None:
         """Req → Res 闭环：req 登记 res_type，res 匹配后弹出，method 与 data 正确。"""
         lp = liqi_new.LiqiProto()
 
@@ -111,7 +113,7 @@ class TestLiqiProtoParse:
         assert r2["data"]["error"]["code"] == 0
         assert msg_id not in lp.res_type  # res 已消费
 
-    def test_notify_parses(self):
+    def test_notify_parses(self) -> None:
         """Notify 消息：帧头 0x01 + BaseMessage(method_name, data)。"""
         lp = liqi_new.LiqiProto()
         notify = liqi_pb2.NotifyAccountLevelChange()
@@ -127,7 +129,7 @@ class TestLiqiProtoParse:
         assert r["data"]["final"]["id"] == 3
         assert r["data"]["type"] == 2
 
-    def test_res_without_req_raises(self):
+    def test_res_without_req_raises(self) -> None:
         """孤儿响应明确报错，不依赖可被优化模式移除的 assert。"""
         lp = liqi_new.LiqiProto()
         res_payload = liqi_pb2.ResAuthGame()
@@ -136,7 +138,7 @@ class TestLiqiProtoParse:
         with pytest.raises(ValueError, match="没有对应请求"):
             lp.parse(_ws(buf, False))
 
-    def test_msg_id_reuse_overwrites(self):
+    def test_msg_id_reuse_overwrites(self) -> None:
         """同一 msg_id 重复 Req：覆盖写 res_type（重连后窗口循环复用是合法场景）。"""
         lp = liqi_new.LiqiProto()
         req_payload = liqi_pb2.ReqAuthGame()
@@ -152,7 +154,7 @@ class TestLiqiProtoParse:
 
 
 @pytest.mark.parametrize('content', [b'', b'\x02', b'\x02\x01', b'\x03', b'\x03\x01', b'\x00', b'\xff'])
-def test_invalid_header_does_not_change_state(content):
+def test_invalid_header_does_not_change_state(content: Any) -> None:
     lp = liqi_new.LiqiProto()
     lp.res_type[42] = ('.lq.Lobby.loginBeat', liqi_pb2.ResCommon)
     before = lp.res_type.copy()
@@ -163,14 +165,14 @@ def test_invalid_header_does_not_change_state(content):
 
 
 @pytest.mark.parametrize('kind,from_client', [(b'\x02', False), (b'\x03', True)])
-def test_wrong_direction_rejected(kind, from_client):
+def test_wrong_direction_rejected(kind: Any, from_client: Any) -> None:
     lp = liqi_new.LiqiProto()
     with pytest.raises(ValueError, match='方向错误'):
         lp.parse(_ws(kind + b'\x01\x00', from_client))
     assert lp.res_type == {}
 
 
-def test_response_with_method_rejected_without_consuming_request():
+def test_response_with_method_rejected_without_consuming_request() -> None:
     lp = liqi_new.LiqiProto()
     lp.res_type[1] = ('.lq.Lobby.loginBeat', liqi_pb2.ResCommon)
     bad = b'\x03\x01\x00' + _base_message('.lq.Lobby.loginBeat')
@@ -179,7 +181,7 @@ def test_response_with_method_rejected_without_consuming_request():
     assert 1 in lp.res_type
 
 
-def test_malformed_response_keeps_request_for_valid_response():
+def test_malformed_response_keeps_request_for_valid_response() -> None:
     from google.protobuf.message import DecodeError
 
     lp = liqi_new.LiqiProto()
@@ -195,12 +197,12 @@ def test_malformed_response_keeps_request_for_valid_response():
     assert lp.res_type == {}
 
 
-def test_response_conversion_failure_keeps_request(monkeypatch):
+def test_response_conversion_failure_keeps_request(monkeypatch: pytest.MonkeyPatch) -> None:
     lp = liqi_new.LiqiProto()
     lp.res_type[1] = ('.lq.Lobby.loginBeat', liqi_pb2.ResCommon)
     original = liqi_new.to_dict
 
-    def fail_conversion(message):
+    def fail_conversion(message: Any) -> None:
         raise ValueError('conversion failed')
 
     monkeypatch.setattr(liqi_new, 'to_dict', fail_conversion)
@@ -213,7 +215,7 @@ def test_response_conversion_failure_keeps_request(monkeypatch):
     assert lp.res_type == {}
 
 
-def test_type_prefix_removed_exactly(monkeypatch):
+def test_type_prefix_removed_exactly(monkeypatch: pytest.MonkeyPatch) -> None:
     lp = liqi_new.LiqiProto()
     lp.rpc_map = {'.lq.Test.call': {'req': '.lq.qRequest', 'resp': '.lq.lResponse'}}
     monkeypatch.setattr(liqi_pb2, 'qRequest', liqi_pb2.ReqCommon, raising=False)
@@ -225,7 +227,7 @@ def test_type_prefix_removed_exactly(monkeypatch):
     assert lp.res_type == {}
 
 
-def test_invalid_reused_request_keeps_previous_match():
+def test_invalid_reused_request_keeps_previous_match() -> None:
     from google.protobuf.message import DecodeError
 
     lp = liqi_new.LiqiProto()

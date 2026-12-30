@@ -1,24 +1,30 @@
+from typing import Any
 from types import SimpleNamespace
 
 import pytest
 
 from plugin.traffic import TrafficStats
 
+Stats = tuple[TrafficStats, list[float], list[str]]
+
 
 @pytest.fixture
-def stats(monkeypatch):
+def stats(monkeypatch: pytest.MonkeyPatch) -> Stats:
     now = [0.0]
-    lines = []
-    monkeypatch.setattr('plugin.traffic.logger.info',
-                        lambda template, *args: lines.append(template.format(*args)))
+    lines: list[str] = []
+
+    def log_info(template: str, *args: Any) -> None:
+        lines.append(template.format(*args))
+
+    monkeypatch.setattr('plugin.traffic.logger.info', log_info)
     return TrafficStats(clock=lambda: now[0]), now, lines
 
 
-def rpc(kind, msg_id=7):
+def rpc(kind: int, msg_id: int = 7) -> dict[str, Any]:
     return {'type': SimpleNamespace(value=kind), 'id': msg_id}
 
 
-def test_summary_is_throttled_and_counts_sizes(stats):
+def test_summary_is_throttled_and_counts_sizes(stats: Stats) -> None:
     traffic, now, lines = stats
     traffic.packet(100, True)
     traffic.packet(300, False)
@@ -37,7 +43,7 @@ def test_summary_is_throttled_and_counts_sizes(stats):
     assert lines[1] == '延迟 -- | ↑1包 ↓0包 | 50B'
 
 
-def test_rtt_matches_connection_and_survives_summary(stats):
+def test_rtt_matches_connection_and_survives_summary(stats: Stats) -> None:
     traffic, now, lines = stats
     traffic.packet(10, True)
     traffic.rpc('first', rpc(2))
@@ -57,7 +63,7 @@ def test_rtt_matches_connection_and_survives_summary(stats):
     assert '延迟 10500ms' in lines[1]
 
 
-def test_expired_unknown_and_reused_request_ids(stats):
+def test_expired_unknown_and_reused_request_ids(stats: Stats) -> None:
     traffic, now, _ = stats
     traffic.rpc('first', rpc(2))
     now[0] = 61
@@ -73,7 +79,7 @@ def test_expired_unknown_and_reused_request_ids(stats):
     assert traffic.rtt_total == pytest.approx(100)
 
 
-def test_pending_requests_are_bounded_and_cleaned_up(stats):
+def test_pending_requests_are_bounded_and_cleaned_up(stats: Stats) -> None:
     traffic, _, _ = stats
     traffic.max_pending = 2
     traffic.rpc('first', rpc(2, 1))

@@ -99,7 +99,7 @@ uv run pytest
 # 静态检查（E4/E7/E9/F/B；proto 生成代码不参与）
 uv run ruff check
 
-# 类型检查（basic 模式；proto 动态生成类的类型来自 proto/*.pyi）
+# 类型检查（strict 模式；proto 动态生成类的类型来自 proto/*.pyi）
 uv run pyright
 ```
 
