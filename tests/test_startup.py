@@ -18,7 +18,25 @@ def _flow(flow_id: str) -> Any:
     return SimpleNamespace(id=flow_id)
 
 
+def _sigint_deliverable() -> bool:
+    """探测当前环境能否向自身进程投递 SIGINT（部分沙箱会吞掉信号）。"""
+    probe = (
+        'import os, signal, sys\n'
+        'try:\n'
+        '    os.kill(os.getpid(), signal.SIGINT)\n'
+        'except KeyboardInterrupt:\n'
+        '    sys.exit(0)\n'
+        'sys.exit(1)\n'
+    )
+    try:
+        return subprocess.run([sys.executable, '-c', probe], timeout=5).returncode == 0
+    except subprocess.TimeoutExpired:
+        return False
+
+
 def test_ctrl_c_exits_without_traceback_and_runs_cleanup() -> None:
+    if not _sigint_deliverable():
+        pytest.skip('当前环境屏蔽 SIGINT 投递，无法验证 Ctrl-C 退出流程')
     script = '''
 import asyncio
 import os
