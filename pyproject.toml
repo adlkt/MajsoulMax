@@ -1,6 +1,6 @@
 [project]
 name = "majsoul-max"
-version = "2026.07.07"
+version = "2026.12.31"
 description = "雀魂 MAX —— 解锁全角色、皮肤、装扮等"
 requires-python = ">=3.12"
 dependencies = [

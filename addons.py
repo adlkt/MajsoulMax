@@ -30,7 +30,7 @@ if TYPE_CHECKING:
 BASE_DIR = Path(__file__).resolve().parent
 REPLACE_DIR = BASE_DIR / "replace"
 
-VERSION = "v2026.07.07"
+VERSION = "v2026.12.31"
 
 
 DEFAULT_SETTINGS = """\
